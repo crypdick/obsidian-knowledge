@@ -182,9 +182,8 @@ Avoid a desktop launcher that discards stdout; use the supported CLI binary.
 The adapter checks the native vault path with `samefile` against the configured
 filesystem root before calls. With separate containers, the native app path
 must also be visible in the MCP container and point to that same directory.
-Dcloud mounts a read-only alias at the app's path, preserving `/vault` and its
-existing index cache identity. Its deployment runbook owns exact mounts and the
-launcher refresh procedure.
+A read-only bind mount at the path reported by the app lets you keep the MCP
+vault root unchanged.
 
 The subprocess inherits the configured app runtime environment. On Linux,
 `XDG_RUNTIME_DIR` and UID must let it reach the running app's CLI socket. Keep
