@@ -192,6 +192,12 @@ that socket private to the trusted MCP container: a read-only socket mount does
 not restrict commands a process with socket access could request. MCP handlers
 expose fixed operations rather than an arbitrary command or JavaScript tool.
 
+If the app replaces its runtime directory at startup, a bind mount of that
+directory or its socket can keep pointing to the old inode after a restart.
+Expose the socket through a stable private directory or a local socket proxy
+that reconnects by path. Restart the app and call `vault_info` without
+restarting the MCP server to verify the connection recovers.
+
 Each CLI invocation uses the configured search deadline (at least one second)
 and caps stdout and stderr at 6 MiB each. Timeout, cancellation, and oversized
 output kill and reap its subprocess. Read-only native operations do not acquire
