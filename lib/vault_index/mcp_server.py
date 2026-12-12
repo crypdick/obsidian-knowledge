@@ -102,6 +102,7 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
             sys.executable,
             "-m",
             "lib.vault_index.cli",
+            "--local",
             "search",
             "--vault",
             str(vault),
@@ -157,6 +158,7 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
             sys.executable,
             "-m",
             "lib.vault_index.cli",
+            "--local",
             "doctor",
             "--vault",
             str(vault),
@@ -176,7 +178,7 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     async def vault_search_status() -> IndexStatus:
-        """Inspect persisted index readiness without rebuilding or probing the embedding service."""
+        """Check readiness, watcher presence, last scan age and queue lag without rebuilding."""
         async with search_lock:
             return await asyncio.to_thread(read_index_status, vault)
 

@@ -11,12 +11,14 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from lib.vault_index.cache_paths import default_cache_dir
+from lib.vault_index.freshness import Freshness, read_freshness
 from lib.vault_index.index_generations import active_cache
 from lib.vault_index.index_state import vector_issue
 from lib.vault_index.search_budget import search_ttl_seconds
 
 
 class IndexStatus(BaseModel):
+    freshness: Freshness
     index_exists: bool
     indexed_files: int | None
     vector_index_ready: bool = Field(
@@ -32,14 +34,19 @@ class IndexUpdate(BaseModel):
 def read_index_status(vault: Path) -> IndexStatus:
     """Inspect persisted metadata without constructing Indexer or creating a cache.
 
-    File freshness and embedding endpoint availability are unknown: this does
+    Report queue observations, not a guarantee about live note contents. This does
     not walk the vault, probe the network, or trigger index repair.
     """
+    freshness = read_freshness(vault)
     cache = active_cache(default_cache_dir(vault))
     database = cache / "index.sqlite" if cache is not None else None
     if database is None or not database.is_file():
         return IndexStatus(
-            index_exists=False, indexed_files=None, vector_index_ready=False, degraded_reason="index absent"
+            freshness=freshness,
+            index_exists=False,
+            indexed_files=None,
+            vector_index_ready=False,
+            degraded_reason="index absent",
         )
     try:
         with contextlib.closing(
@@ -49,6 +56,7 @@ def read_index_status(vault: Path) -> IndexStatus:
             indexed_files = int(row[0])
     except sqlite3.Error as exc:
         return IndexStatus(
+            freshness=freshness,
             index_exists=True,
             indexed_files=None,
             vector_index_ready=False,
@@ -64,6 +72,7 @@ def read_index_status(vault: Path) -> IndexStatus:
     if issue is not None and issue.startswith("embedder changed"):
         reason = "embedding settings changed; update required"
     return IndexStatus(
+        freshness=freshness,
         index_exists=True,
         indexed_files=indexed_files,
         vector_index_ready=reason is None,

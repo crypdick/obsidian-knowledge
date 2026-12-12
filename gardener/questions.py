@@ -89,13 +89,17 @@ def scan_file(path: Path) -> list[tuple[int, str]]:
     return hits
 
 
-def main(argv: list[str] | None = None) -> None:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vault", dest="vault_root", type=Path, help="default: configured vault")
     parser.add_argument("--report", nargs="?", const=REPORT_PATH, help="render the standard report (dry run)")
     parser.add_argument("--timestamp", help="timezone-aware ISO timestamp; default: current local time")
     parser.add_argument("--apply", action="store_true", help="regenerate the standard report")
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
     if args.apply:
         args.report = args.report or REPORT_PATH
     vault_root = resolve_vault(args.vault_root)
@@ -125,4 +129,5 @@ def main(argv: list[str] | None = None) -> None:
         else:
             sys.stdout.write(after)
     except (ValueError, OSError) as exc:
-        parser.exit(1, f"Error: {exc}\n")
+        print(f"Error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc

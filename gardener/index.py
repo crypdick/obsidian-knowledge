@@ -146,12 +146,16 @@ def render_index(vault: Path, index: Path, before: str | None, review: IndexRevi
     return prefix + "".join(entries) + suffix
 
 
-def main(argv: list[str] | None = None) -> None:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vault", dest="vault_root", type=Path, help="default: configured vault")
     parser.add_argument("index_path")
     parser.add_argument("--apply", action="store_true")
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
     try:
         vault = resolve_vault(args.vault_root)
         if Path(args.index_path).name != "index.md":
@@ -165,4 +169,5 @@ def main(argv: list[str] | None = None) -> None:
         else:
             sys.stdout.write(after)
     except (ValueError, OSError) as exc:
-        parser.exit(1, f"Error: {exc}\n")
+        print(f"Error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc

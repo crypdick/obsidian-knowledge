@@ -27,6 +27,35 @@ containing the working directory, then the first registered vault. Commands
 require an explicit or registered vault. Malformed registries and missing
 selected vaults are errors.
 
+## MCP client mode
+
+Default: local. To use one trusted [Streamable HTTP server](MCP.md) globally,
+create `client.yaml` beside the host registry (normally
+`~/.config/obsidian-knowledge/client.yaml`). A remote-only client needs no
+local vault, embeddings or setup. Override the file location with
+`OBSIDIAN_KNOWLEDGE_CLIENT_CONFIG`.
+
+```yaml
+url: https://knowledge.example.org/mcp
+token_file: ~/.config/obsidian-knowledge/mcp-token
+```
+
+Keep the raw bearer token in a private file (mode 0600), never in the URL or
+shared configuration. Omit `token_file` only for a server without bearer auth.
+HTTP is limited to loopback. Requests go directly to the configured URL without
+environment proxies. Client mode precedes host writer delegation. Errors never
+fall back to local storage; after a lost response, check whether a write landed
+before retrying. Remove `client.yaml` to return to local defaults.
+
+- Use `obsidian-knowledge --local search-status` to bypass client mode once.
+  Explicit `--vault` requires `--local`; clients cannot select server paths.
+- Search, memory suggestions, diagnostics, vault files, native operations,
+  papercuts and gardener commands use the corresponding MCP tools.
+  Remote `read` uses checksum-verified `download_file` (6 MiB limit).
+  Remote `reindex` queues `vault_search_update`; it never waits for indexing.
+- Setup, preference initialization, rule installation, hooks and `index-worker`
+  are host operations. The MCP server always runs its query subprocesses locally.
+
 ## Commands
 
 Use these commands to configure, search, and maintain the vault:
@@ -40,7 +69,7 @@ Use these commands to configure, search, and maintain the vault:
 | `patch PATH OLD NEW [--expected-sha256 SHA]` | Replace exactly one literal text match and preserve other bytes. The optional SHA-256 rejects stale edits. |
 | `append PATH [--inline]` | Append literal UTF-8 from stdin to an existing visible file. Adds a leading newline unless you pass `--inline`. |
 | `list [PATH] [--recursive] [--depth N] [--pattern GLOB] [--limit N] [--offset N]` | List visible files and folders in a bounded page; defaults to the vault root. |
-| `search-status` | Report persisted index readiness without probing embeddings or building the index. |
+| `search-status` | Report readiness and [freshness](#index-freshness) without scanning notes or probing embeddings. |
 | `search-update [--force \| --path PATH]` | Queue reconciliation, a new generation, or selected path updates for the worker, even when it is offline. Repeat `--path` to queue multiple paths. |
 | `reindex [--force] [--path PATH] [--timeout-seconds N]` | Queue coalesced work when the worker runs (`--force` requests a new generation). Otherwise, drain the same queue and generation lifecycle in the foreground, with progress on interactive stderr. Index changed files and remove stale index entries. Keyword-only indexes receive a replacement vector generation when embeddings return. `--force` reprocesses unchanged files too. `--path` (repeatable) updates only the named vault-relative files or folders: notes present are indexed, and entries at or under a path that no longer exists (or is now excluded) are removed, so passing both the old and new path records a move without re-embedding. It exits 3 when the index is not ready, the embedder is unavailable, or another index operation holds the lock. Does not delete vault notes. |
 | `index-worker [--quiet-seconds N] [--scan-seconds N]` | Watch edits, coalesce work, cancel superseded indexing, and reconcile periodically. Defaults: 30 and 3600 seconds. |
@@ -114,7 +143,8 @@ Successful searches write one JSON object to stdout:
       "snippet": "Purple orchids grow in the greenhouse."
     }
   ],
-  "outside_digest_matches": 0
+  "outside_digest_matches": 0,
+  "warnings": []
 }
 ```
 
@@ -137,6 +167,23 @@ hybrid retrieval and `--all` searches.
 
 Search warnings go to stderr. Failed searches exit nonzero and
 do not emit a success object. Timeout and busy exit codes are described below.
+
+## Index freshness
+
+`search-status` and `vault_search_status` include a `freshness` object independent
+of vector readiness. `worker_running` checks the live watcher lock, not a PID or
+a foreground sync. `pending_paths` counts distinct unfinished paths (including
+deletions, excluding control requests). `oldest_pending_seconds` measures time
+since the oldest outstanding edit was first observed, not time since the last
+retry. It is null with no backlog. `last_scan_age_seconds` measures time since
+the last complete, readable discovery pass. Unknown measurements are null.
+
+`warnings` reports missing workers, pending paths, unavailable observations or a
+scan more than two worker intervals old. Search and remember print warnings to
+stderr; JSON searches include them in `warnings`. Doctor includes warnings without
+changing its hit-based verdict. A drained queue doesn't prove there were no
+missed filesystem events; check scan age and a known hit. Setup runs once and
+does not install a [persistent worker](#settled-file-indexing-worker).
 
 ## Search health and network access
 

@@ -31,6 +31,17 @@ def test_absent_index_status_does_not_create_cache(tmp_path):
     cache = default_cache_dir_for_vault(tmp_path)
     result = read_index_status(tmp_path)
     assert result.model_dump() == {
+        "freshness": {
+            "worker_running": False,
+            "pending_paths": None,
+            "oldest_pending_seconds": None,
+            "last_scan_age_seconds": None,
+            "warnings": [
+                "No index worker running; search results may be stale",
+                "No successful index scan recorded",
+                "No index queue found",
+            ],
+        },
         "index_exists": False,
         "indexed_files": None,
         "vector_index_ready": False,

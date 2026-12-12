@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 Progress = Callable[[int, int], None]
 
@@ -37,6 +37,7 @@ class SearchReport(BaseModel):
     # Keyword results only: matching indexed notes hidden by the digest filter
     # when it left no hits, e.g. while a rebuild has not reached digest notes.
     outside_digest_matches: int = 0
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ManagedSearchHit(BaseModel):

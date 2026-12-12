@@ -81,7 +81,7 @@ def queue_index_update(vault: Path, *, force: bool = False, paths: list[str] | N
 def worker_running(vault: Path) -> bool:
     cache = default_cache_dir(vault)
     cache.mkdir(parents=True, exist_ok=True)
-    with (cache / ".worker.lock").open("w") as lock:
+    with (cache / ".worker.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -106,7 +106,7 @@ class IndexWorker:
         self.active_task: asyncio.Task[SyncStats] | None = None
         self.stats = SyncStats(0, 0, 0)
         self.wake = asyncio.Event()
-        with (self.cache / ".worker.lock").open("w") as lock:
+        with (self.cache / ".worker.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.fingerprint = embedding_fingerprint()
             published = active_cache(self.cache)
@@ -183,6 +183,8 @@ class IndexWorker:
             if self.building and relative not in staged and indexable(self.vault, relative, self.config):
                 self.queue.require(relative)
             await asyncio.sleep(0)
+        if readable:
+            (self.cache / "last-scan").touch()
         self.initial_scan = True
         return readable
 
@@ -284,8 +286,11 @@ class IndexWorker:
 
     async def run(self) -> None:
         """Run until cancelled; one lifetime lock excludes a second worker."""
-        with (self.cache / ".worker.lock").open("w") as lock:
+        with (self.cache / ".worker.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock.truncate(0)
+            lock.write(str(self.scan_seconds))
+            lock.flush()
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(self.watch())
                 tasks.create_task(self.reconcile())
@@ -342,11 +347,12 @@ def foreground_reindex(vault: Path, *, force: bool = False, progress: Progress |
         worker = IndexWorker(vault, quiet_seconds=0)
     except BlockingIOError as exc:
         raise IndexBusyError("another index worker is running") from exc
-    with (cache / ".worker.lock").open("w") as lock:
+    with (cache / ".worker.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise IndexBusyError("another index worker is running") from exc
+        lock.truncate(0)
         published = active_cache(cache)
         probe = Indexer(vault, published or worker.target, worker.config)
         try:
