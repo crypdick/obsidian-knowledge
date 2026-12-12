@@ -44,7 +44,7 @@ def add_vault_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
     listing.add_argument("--limit", type=int, default=100)
     listing.add_argument("--offset", type=int, default=0)
 
-    command("search-status", "Report persisted index readiness without probing or rebuilding")
+    command("search-status", "Report index readiness, worker status, last scan age and queue lag")
     update = command("search-update", "Queue index maintenance without waiting for the worker")
     selection = update.add_mutually_exclusive_group()
     selection.add_argument("--force", action="store_true", help="Queue a new index generation")

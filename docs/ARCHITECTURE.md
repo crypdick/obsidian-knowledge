@@ -28,7 +28,10 @@ import LiteLLM.
 and adds missing creation metadata before a new note's atomic write, without
 running Templater or changing existing notes.
 `vault_listing.py` provides bounded directory discovery. `mcp_index.py` supplies
-persisted index status and write notifications to both adapters.
+persisted index status and write notifications to both adapters. `freshness.py`
+reads the watcher lock, successful scan timestamp and queue without triggering
+maintenance. `mcp_client.py` maps parsed CLI arguments to named tools on one
+configured service; the server's own CLI subprocesses bypass client mode.
 `cli_vault.py` and `mcp_server.py` expose these operations. MCP runs search and
 live diagnostics through bounded CLI subprocesses. `mcp_garden.py` runs fixed
 gardener commands with the server's vault, without accepting arbitrary argv or

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from note_frontmatter import frontmatter_envelope
@@ -34,14 +35,18 @@ def fix_file(vault: Path, relative: str, write: bool) -> str:
     return "NEEDS_MERGE" if stacked_marker(text) else "OK"
 
 
-def main(argv: list[str] | None = None) -> None:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vault", type=Path, help="default: configured vault")
     parser.add_argument(
         "--apply", action="store_true", help="accepted for compatibility; never deletes markers"
     )
     parser.add_argument("paths", nargs="+", help="vault-relative Markdown paths")
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
     vault = resolve_vault(args.vault)
     needs_merge = False
     for relative in args.paths:
@@ -51,4 +56,8 @@ def main(argv: list[str] | None = None) -> None:
             needs_merge = True
             print(f"NEEDS_MERGE\t{relative}")
     if needs_merge:
-        parser.exit(1, "Possible stacked frontmatter or thematic break: review manually; no changes made.\n")
+        print(
+            "Possible stacked frontmatter or thematic break: review manually; no changes made.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)

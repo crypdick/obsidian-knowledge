@@ -150,10 +150,15 @@ def walk_managed(vault_root: Path, zone: str) -> list[str]:
     return all_issues
 
 
-def main(argv: list[str] | None = None) -> None:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vault", dest="vault_root", type=Path, help="default: configured vault")
-    vault_root = resolve_vault(parser.parse_args(argv).vault_root)
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+    vault_root = resolve_vault(args.vault_root)
 
     zones = [z for z in OrganizerPolicy.load().ai_managed if z not in AUDIT_SKIP_ZONES]
     issues: list[str] = []

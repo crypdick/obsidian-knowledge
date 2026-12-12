@@ -2,6 +2,7 @@
 
 Give Claude Code or Codex persistent memory in an Obsidian vault.
 Search your notes, save reusable knowledge, and maintain indexes and links.
+Use [MCP client mode](docs/CLI.md#mcp-client-mode) to share a server instead of indexing on each host.
 The command-line interface (CLI) also works without an agent or the Obsidian app running.
 
 [Documentation](https://crypdick.github.io/obsidian-knowledge/) ·

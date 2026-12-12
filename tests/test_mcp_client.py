@@ -1,0 +1,158 @@
+"""Client mode uses the actual HTTP SDK and never delegates failures to local storage."""
+
+import io
+import json
+import sys
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from mcp import ClientSession
+from mcp.types import BlobResourceContents, EmbeddedResource
+
+from lib.vault_index import cli, mcp_client
+from lib.vault_index.mcp_server import BearerAuth, create_http_app
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    remote = tmp_path / "remote"
+    remote.mkdir()
+    config = tmp_path / "client.yaml"
+    token = tmp_path / "token"
+    access = "example"
+    token.write_text(access + "\n")
+    monkeypatch.setenv("OBSIDIAN_KNOWLEDGE_CACHE_ROOT", str(tmp_path / "cache"))
+    config.write_text(f"url: http://localhost:8000/mcp\ntoken_file: {token}\n")
+    registry = tmp_path / "vaults.yaml"
+    registry.write_text(f"vaults: [{tmp_path}]\nwrite_command: [must-not-run]")
+    monkeypatch.setenv("OBSIDIAN_KNOWLEDGE_VAULTS_CONFIG", str(registry))
+    monkeypatch.setenv("OBSIDIAN_KNOWLEDGE_SKIP_OLLAMA_PROBE", "1")
+    original = httpx.AsyncClient
+
+    @asynccontextmanager
+    async def http(**kwargs):
+        app = create_http_app(remote)
+        app.add_middleware(BearerAuth, token=access)
+        async with app.router.lifespan_context(app):
+            async with original(transport=httpx.ASGITransport(app=app), **kwargs) as session:
+                yield session
+
+    monkeypatch.setattr(httpx, "AsyncClient", http)
+
+    def run(*args, stdin=b""):
+        monkeypatch.setattr(sys, "argv", ["obsidian-knowledge", *args])
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(stdin)))
+        return cli.main()
+
+    return run
+
+
+def test_file_roundtrip(client, tmp_path, capsysbinary):
+    data = b"\xff\r\n\x00"
+    assert client("write", "blob.bin", stdin=data) == 0
+    assert not (tmp_path / "blob.bin").exists()
+    assert b"Wrote and verified" in capsysbinary.readouterr().out
+    assert client("read", "blob.bin") == 0
+    assert capsysbinary.readouterr().out == data
+    with pytest.raises(ValueError, match="vault_write"):
+        client("write", "blob.bin", stdin=b"second")
+    assert client("write", "note.md", stdin=b"before") == 0
+    assert client("append", "note.md", "--inline", stdin=b" and after") == 0
+    assert client("patch", "note.md", "before", "start") == 0
+    assert (tmp_path / "remote/note.md").read_bytes() == b"start and after"
+    assert client("list") == 0
+    assert client("papercut", "sample", "--repository", "alice/example") == 0
+    assert (tmp_path / "remote/wiki/repos/alice/example/PAPERCUTS.md").exists()
+    with pytest.raises(ValueError, match="fixed vault"):
+        client("write", "unsafe.md", "--vault", str(tmp_path))
+    (tmp_path / "token").write_text("wrong")
+    with pytest.raises(ValueError, match="No local fallback"):
+        client("write", "wrong.md", stdin=b"no")
+    assert not (tmp_path / "remote/wrong.md").exists()
+    assert client("--local", "read", "token") == 0
+
+
+def test_remote_search(client, tmp_path, capsys):
+    from lib.vault_index.index_worker import foreground_reindex
+
+    (tmp_path / "remote/orchid.md").write_text("orchids")
+    foreground_reindex(tmp_path / "remote")
+    assert client("reindex", "--path", "orchid.md", "--timeout-seconds", "10") == 0
+    assert "Queued" in capsys.readouterr().out
+    assert client("search-status") == 0
+    assert json.loads(capsys.readouterr().out)["freshness"]["worker_running"] is False
+    assert client("search", "orchids", "--json", "--all", "--top-k", "1") == 0
+    output = capsys.readouterr()
+    assert json.loads(output.out)["hits"][0]["path"] == "orchid.md"
+    assert "No index worker" in output.err and "degraded" in output.err
+    assert client("remember", "orchids") == 0
+    assert "Potential homes:" in capsys.readouterr().out
+    assert client("doctor", "--query", "orchids") == 0
+    assert client("doctor", "--query", "nonexistentword") == 2
+    assert client("search-update", "--force") == 0
+
+
+@pytest.mark.parametrize(
+    ("args", "data", "params"),
+    [
+        (["audit"], b"", {}),
+        (
+            ["links", "--format=json"],
+            b"[]",
+            {"unresolved": [], "apply": False, "output_format": "json", "include_stubs": False},
+        ),
+        (["index", "wiki/index.md"], b"{}", {"path": "wiki/index.md", "review": {}, "apply": False}),
+        (["questions", "--report"], b"", {"report": True, "apply": False}),
+        (["frontmatter", "--apply", "a.md"], b"", {"paths": ["a.md"]}),
+    ],
+)
+def test_garden_adapters(client, monkeypatch, args, data, params, capsys):
+    async def invoke(config, tool, request, seconds):
+        assert tool == "vault_garden_" + args[0] and request == params
+        return {"exit_code": 1, "stdout": "report", "stderr": "review"}
+
+    monkeypatch.setattr(mcp_client, "invoke", invoke)
+    assert client("garden", *args, stdin=data) == 1
+    assert capsys.readouterr() == ("report", "review")
+    with pytest.raises(ValueError, match="must target"):
+        client("garden", "questions", "--report", "other.md")
+
+
+def test_invalid_client(client, tmp_path):
+    for url in ["http://unsafe.example/mcp", "https://user@unsafe.example/mcp"]:
+        with pytest.raises(ValueError):
+            mcp_client.ClientConfig(url=url)
+    assert not mcp_client.ClientConfig(url="https://example.org/mcp").headers()
+    (tmp_path / "token").write_text(" ")
+    with pytest.raises(ValueError, match="Invalid MCP token"):
+        client("info")
+    (tmp_path / "client.yaml").unlink()
+    (tmp_path / "client.yaml").symlink_to(tmp_path / "missing")
+    with pytest.raises(ValueError, match="Broken MCP"):
+        client("read", "note.md")
+
+
+def test_invalid_replies(client, monkeypatch, capsys):
+    reply = SimpleNamespace(isError=False, structuredContent=None, content=[])
+
+    async def response(*args):
+        return reply
+
+    monkeypatch.setattr(ClientSession, "call_tool", response)
+    with pytest.raises(ValueError, match="structured"):
+        client("info")
+    reply.structuredContent = {}
+    with pytest.raises(ValueError, match="Missing MCP file"):
+        client("read", "a")
+    reply.content = [
+        EmbeddedResource(type="resource", resource=BlobResourceContents(uri="file:///a", blob="YQ=="))
+    ]
+    with pytest.raises(ValueError, match="checksum"):
+        client("read", "a")
+    reply.structuredContent = {"index": "deferred", "path": "test.md"}
+    assert client("write", "test.md") == 0
+    assert "deferred" in capsys.readouterr().err
+    reply.structuredContent = {"mode": "hybrid", "degraded_reason": None, "hits": []}
+    assert client("search", "q") == 0

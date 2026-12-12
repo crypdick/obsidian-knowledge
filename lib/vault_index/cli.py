@@ -24,10 +24,12 @@ from pydantic import BaseModel, Field
 from vault_preferences import load_preferences, preferences_path
 from vault_registry import read_registry, registry_path
 
+from lib.vault_index import mcp_client
 from lib.vault_index.cache_paths import default_cache_dir
 from lib.vault_index.cli_vault import add_vault_commands, run_vault_command
+from lib.vault_index.freshness import read_freshness
 from lib.vault_index.index_generations import active_cache
-from lib.vault_index.models import Hit, IndexBusyError
+from lib.vault_index.models import Hit, IndexBusyError, SearchReport
 from lib.vault_index.registration import existing_vault, register_vault
 from lib.vault_index.search_budget import command_deadline
 from lib.vault_index.search_budget import search_ttl_seconds as search_ttl_seconds
@@ -311,6 +313,8 @@ def run_search_doctor(
     vector_label = "enabled" if vector_enabled else "degraded"
     lines.append(f"vector: {vector_label} ({vector_status})")
 
+    for warning in read_freshness(vault).warnings:
+        lines.append(f"warning: {warning}")
     for query in queries:
         lines.append(f"query: {query}")
         try:
@@ -496,7 +500,7 @@ def run_host_write_command(command: str, repository: str | None, vault: Path | N
     selected = resolve_vault(vault)
     if selected not in [root.expanduser().resolve() for root in writer.vaults]:
         return None
-    arguments = sys.argv[1:]
+    arguments = sys.argv[2:] if sys.argv[1:2] == ["--local"] else sys.argv[1:]
     metadata: list[str] = []
     if vault is None:
         metadata.extend(("--vault", str(selected)))
@@ -573,6 +577,13 @@ def run_retrieval_command(args: argparse.Namespace) -> int:
         top_k=args.top_k,
         override_digest_filter=args.all,
     )
+    result.warnings = read_freshness(vault).warnings
+    return render_search(args, result)
+
+
+def render_search(args: argparse.Namespace, result: SearchReport) -> int:
+    for warning in result.warnings:
+        print(f"# {warning}", file=sys.stderr)
     if result.outside_digest_matches:
         count = result.outside_digest_matches
         noun = "note" if count == 1 else "notes"
@@ -596,6 +607,7 @@ def positive_int(value: str) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """Build the public CLI command parser."""
     parser = argparse.ArgumentParser(prog="obsidian-knowledge")
+    parser.add_argument("--local", action="store_true", help="Bypass client.yaml for this command")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_setup = sub.add_parser(
@@ -724,20 +736,52 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def remote_command(args: argparse.Namespace, config: mcp_client.ClientConfig) -> int:
+    if args.vault is not None:
+        raise ValueError("MCP uses a fixed vault; omit --vault or run with --local")
+    result = mcp_client.call(config, args)
+    if args.cmd in {"search", "remember"}:
+        report = SearchReport.model_validate(result)
+        if report.degraded_reason:
+            print(f"# search ranking degraded ({report.degraded_reason})", file=sys.stderr)
+        return render_search(args, report)
+    return mcp_client.render(args, result)
+
+
 def main() -> int:
-    if sys.argv[1:2] == ["garden"]:
+    local = sys.argv[1:2] == ["--local"]
+    argv = sys.argv[2:] if local else sys.argv[1:]
+    if argv[:1] == ["garden"]:
+        from gardener.cli import remote_args
+
+        if not local and (client := mcp_client.client_config()):
+            return remote_command(remote_args(argv[1:]), client)
         selection = argparse.ArgumentParser(add_help=False)
         selection.add_argument("--vault", type=Path, default=None)
-        selected, _ = selection.parse_known_args(sys.argv[2:])
+        selected, _ = selection.parse_known_args(argv[1:])
         delegated = run_host_write_command("garden", None, selected.vault)
         if delegated is not None:
             return delegated
         from gardener.cli import main as garden_main
 
-        return garden_main(sys.argv[2:])
+        return garden_main(argv[1:])
 
     parser = build_parser()
     args = parser.parse_args()
+    if (
+        not args.local
+        and args.cmd
+        not in {
+            "setup",
+            "install-rules",
+            "init-vault-index",
+            "index-worker",
+            "_hook",
+        }
+        and (client := mcp_client.client_config())
+    ):
+        del args.local
+        return remote_command(args, client)
 
     delegated = run_host_write_command(
         args.cmd, getattr(args, "repository", None), getattr(args, "vault", None)

@@ -141,7 +141,8 @@ def test_search_json_stdout_is_one_document(keyword_index, monkeypatch, capsys, 
     assert cli.main() == 0
     output = capsys.readouterr()
     report = json.loads(output.out)
-    assert set(report) == {"mode", "degraded_reason", "hits", "outside_digest_matches"}
+    assert set(report) == {"mode", "degraded_reason", "hits", "outside_digest_matches", "warnings"}
+    assert "No index worker" in report["warnings"][0] and "No index worker" in output.err
     assert report["mode"] == "keyword"
     assert report["degraded_reason"] == "disabled-by-caller"
     assert "search ranking degraded" in output.err
@@ -191,4 +192,4 @@ def test_retrieval_with_healthy_vector_index(tmp_path, monkeypatch, capsys):
     assert cli.run_retrieval_command(args) == 0
     output = capsys.readouterr()
     assert "wiki/note.md" in output.out
-    assert output.err == ""
+    assert "No index worker" in output.err

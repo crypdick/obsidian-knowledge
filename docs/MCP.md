@@ -39,7 +39,7 @@ binary files as embedded resources.
 
 
 - `vault_search(query, top_k=None, all_paths=False)` returns a structured search
-  report with `mode`, `degraded_reason`, and scored `hits`. `top_k` must be
+  report with `mode`, `degraded_reason`, `warnings`, and scored `hits`. `top_k` must be
   positive. `all_paths` bypasses the digest filter, retaining index exclusions.
   An empty keyword result reports `outside_digest_matches`, the number of other
   indexed notes that match; retry with `all_paths=True` to see them.
@@ -104,9 +104,9 @@ binary files as embedded resources.
   `venv`, `__pycache__`, `_sources`, sync-conflict paths, and symlinks are excluded; directly requesting
   an excluded directory is rejected. Files of all formats can be listed.
 - `vault_search_status()` returns `index_exists`, `indexed_files`,
-  `vector_index_ready`, and `degraded_reason`. Readiness checks persisted vector
-  schema and embedding settings only. Endpoint availability and file freshness
-  remain unknown. Missing or unreadable indexes report a reason without creating
+  `vector_index_ready`, `degraded_reason`, and [`freshness`](CLI.md#index-freshness)
+  (worker, last scan, queue lag and warnings). Vector readiness checks persisted
+  schema and embedding settings, not endpoint availability. Missing or unreadable indexes report a reason without creating
   or repairing the index.
 - `vault_search_update(force=False, paths=None)` durably queues reconciliation
   of the fixed vault. Set `force=True` for a new generation or pass a list of
