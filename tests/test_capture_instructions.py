@@ -122,7 +122,8 @@ def test_capture_routes_to_merged_skill_without_overriding_user_policy() -> None
     assert "remember-conversations" not in reason
     assert "remember-conversations" not in primer
     assert not (ROOT / "skills/remember-conversations/SKILL.md").exists()
-    assert "Default: file nothing" in reason
+    assert "If nothing qualifies, return no visible response whatsoever, including acknowledgments." in reason
+    assert "Do not search or read the vault." in reason
     assert "at most one durable wiki note" not in reason
     assert "one-sentence durable, novel delta" not in reason
     assert "Default output for any Q&A" not in skill
@@ -145,7 +146,7 @@ def test_capture_reason_without_session_key_limits_changelog_work_to_warranted_e
     reason = build_reason("/vault")
     assert "If a changelog entry is warranted" in reason
     assert "Search current-day fragments" not in reason
-    assert "capture key" not in reason
+    assert "*-session-" not in reason
 
 
 def test_capture_vault_resolution_requires_unambiguous_destination(monkeypatch) -> None:
