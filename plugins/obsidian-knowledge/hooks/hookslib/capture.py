@@ -57,7 +57,7 @@ def build_reason(vault_root: str, session_key: str | None = None) -> str:
 
 
 def run() -> int:
-    """Emit one capture decision per user-message generation in a configured vault."""
+    """Emit a rate-limited capture reminder in a configured vault."""
     payload = read_input()
     vault_root = resolve_capture_vault(os.getcwd())
     if vault_root is None:

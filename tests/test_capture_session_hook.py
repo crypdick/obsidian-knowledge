@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from hookslib.stop_hook import session_state_key
 
 PLUGIN_ROOT = Path(__file__).parent.parent
 CAPTURE_KIND = "capture-session"
@@ -107,15 +110,22 @@ def test_same_user_message_generation_emits_once(tmp_path, subprocess_vault):
     assert second == {}
 
 
-def test_new_user_message_allows_new_capture_decision(tmp_path, subprocess_vault):
+def _expire_cooldown(payload):
+    key = session_state_key(payload["session_id"])
+    os.utime(f"/tmp/.obsidian-hook-{CAPTURE_KIND}-{key}", (0, 0))
+
+
+def test_capture_needs_both_cooldown_and_new_turn(tmp_path, subprocess_vault):
     vault, env = subprocess_vault
     payload = _payload(tmp_path)
-    transcript = Path(payload["transcript_path"])
 
     assert _run(CAPTURE_KIND, payload, cwd=vault, env=env)["decision"] == "block"
-    with transcript.open("a") as handle:
-        handle.write(json.dumps({"type": "user", "message": {"content": "new message"}}) + "\n")
-
+    _transcript(tmp_path, 2)
+    assert _run(CAPTURE_KIND, payload, cwd=vault, env=env) == {}
+    _expire_cooldown(payload)
+    # A delayed retry of the suppressed turn must not emit either.
+    assert _run(CAPTURE_KIND, payload, cwd=vault, env=env) == {}
+    _transcript(tmp_path, 3)
     assert _run(CAPTURE_KIND, payload, cwd=vault, env=env)["decision"] == "block"
 
 
@@ -180,6 +190,7 @@ def test_codex_hook_and_goal_continuations_do_not_rearm_capture(tmp_path, subpro
     transcript.write_text("")
     append_user("Please review the code")
     assert _run(CAPTURE_KIND, payload, cwd=vault, env=env)["decision"] == "block"
+    _expire_cooldown(payload)
     append_user('<hook_prompt hook_run_id="stop:1">Capture once</hook_prompt>')
     append_user('<codex_internal_context source="goal">Continue</codex_internal_context>')
     assert _run(CAPTURE_KIND, payload, cwd=vault, env=env) == {}
