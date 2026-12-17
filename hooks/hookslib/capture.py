@@ -36,23 +36,20 @@ def resolve_capture_vault(cwd: str) -> str | None:
 def build_reason(vault_root: str, session_key: str | None = None) -> str:
     """Return the single end-of-session capture decision prompt."""
     changelog_dir = os.path.join(vault_root, "Utility", "obsidian-knowledge", "changelog")
-    if session_key:
-        changelog_reuse = (
-            f" The capture key is `{session_key}`: search {changelog_dir}/ for "
-            f"`*-session-{session_key}.md`, reuse it if present, and otherwise end the new "
-            f"fragment filename with `-session-{session_key}.md`."
-        )
-    else:
-        changelog_reuse = " Reuse a fragment already created in this session; otherwise create a new one."
+    fragment = (
+        f"Reuse the fragment matching `*-session-{session_key}.md` or create one with that suffix."
+        if session_key
+        else "Reuse this session's fragment or create one."
+    )
     return (
-        "Before stopping, review this session under the obsidian-knowledge skill's goals and rules: "
-        "reusable knowledge, user research, historical changes, and avoidable or fixable workflow papercuts "
-        "(not transient, upstream, or out-of-control noise). "
-        "Default: file nothing when no note is necessary. If something merits saving, search the vault "
-        "for existing coverage. Before writing, follow the skill's operational notes for filing, "
-        "changelogs, papercuts, and repairs to encountered instructions. "
-        f"If a changelog entry is warranted, use {changelog_dir}/ and do not edit a shared changelog index."
-        f"{changelog_reuse} If no action qualifies, stop silently without vault searches or reads."
+        "Review this session for reusable knowledge, user research, consequential changes, "
+        "or fixable workflow papercuts.\n\n"
+        "If nothing qualifies, return no visible response whatsoever, including acknowledgments. "
+        "Do not search or read the vault.\n\n"
+        "Otherwise, search the vault for existing coverage. Before writing, follow the "
+        "obsidian-knowledge skill's operational notes, including how to fix stale instructions.\n\n"
+        f"If a changelog entry is warranted, look in `{changelog_dir}/`. "
+        f"{fragment} Do not edit a shared changelog index."
     )
 
 

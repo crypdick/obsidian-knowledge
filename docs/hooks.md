@@ -126,9 +126,10 @@ Suppressed turns don't extend the cooldown. Without a readable transcript,
 the hook prompts at most once per session.
 
 The capture reminder routes to the `obsidian-knowledge` skill for capture policy
-and operational details. Filing nothing is valid; search for existing coverage
-only after identifying something worth saving. Explicit retrieval requests
-still use search or a direct read.
+and operational details. If nothing qualifies, skip vault reads and searches
+and give no visible response, including acknowledgments. Otherwise, search for
+existing coverage before writing. Explicit retrieval requests still use search
+or a direct read.
 
 The reminder also requests low-risk repairs to verified stale instructions
 encountered during the task, not a broader audit.

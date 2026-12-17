@@ -86,17 +86,18 @@ def test_capture_hook_does_not_guess_between_multiple_vaults(tmp_path):
 def test_capture_hook_routes_to_merged_skill_inside_vault(tmp_path, subprocess_vault):
     vault, env = subprocess_vault
 
-    output = _run(CAPTURE_KIND, _payload(tmp_path), cwd=vault, env=env)
+    payload = _payload(tmp_path)
+    output = _run(CAPTURE_KIND, payload, cwd=vault, env=env)
 
     assert output["decision"] == "block"
     reason = output["reason"]
-    assert "Default: file nothing" in reason
+    assert "If nothing qualifies, return no visible response" in reason
     assert "obsidian-knowledge skill" in reason
     assert "remember-conversations" not in reason
-    assert "If something merits saving, search the vault" in reason
+    assert "Otherwise, search the vault for existing coverage" in reason
     assert "at most one durable wiki note" not in reason
-    assert "The capture key is" in reason
-    assert "-session-" in reason
+    key = session_state_key(payload["session_id"])[:10]
+    assert f"*-session-{key}.md" in reason
 
 
 def test_same_user_message_generation_emits_once(tmp_path, subprocess_vault):
