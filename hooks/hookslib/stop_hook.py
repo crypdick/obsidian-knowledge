@@ -78,7 +78,7 @@ def capture_debounce(
     payload: dict[str, Any],
     marker_basename: str = "capture-session",
 ) -> bool:
-    """Claim one decision per human turn; elapsed time never rearms capture.
+    """Require a new human turn and an expired session cooldown.
 
     Without transcript data, allow at most one reminder per session. Without
     session identity, remain silent rather than risk a continuation loop.
@@ -101,7 +101,9 @@ def capture_debounce(
         # An existing claim or unavailable state storage must not cause noise.
         return True
     os.close(fd)
-    return False
+    # Claim the turn first: a delayed retry must stay silent even if the
+    # cooldown has since expired. NOTE: docs/hooks.md documents this interval.
+    return in_cooldown(payload, marker_basename, cooldown_seconds=300)
 
 
 SESSIONSTART_COOLDOWN_S = 300  # 5 minutes

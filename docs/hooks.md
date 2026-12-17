@@ -120,6 +120,11 @@ Recovery procedures load only when a failure occurs. Codex hooks run from the
 installed CLI package, which does not bundle skills; use the skill path supplied
 by the host rather than resolving this reference beside the hook script.
 
+The first eligible Stop in a session prompts for capture. Another reminder
+requires both a new human turn and five minutes since the last reminder.
+Suppressed turns don't extend the cooldown. Without a readable transcript,
+the hook prompts at most once per session.
+
 The capture reminder routes to the `obsidian-knowledge` skill for capture policy
 and operational details. Filing nothing is valid; search for existing coverage
 only after identifying something worth saving. Explicit retrieval requests
