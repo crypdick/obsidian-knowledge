@@ -405,3 +405,12 @@ def test_needs_attention_untouched_when_nothing_to_track(tmp_path, hook_module):
     page.write_text("# Needs Attention\n")
     hook_module.sync_needs_attention(str(tmp_path), [])
     assert page.read_text() == "# Needs Attention\n"
+
+
+def test_scan_messages_reports_findings_beyond_sample(tmp_path, hook_module):
+    shown = ["note.md:1 (Synthetic)"]
+    assert "more" not in hook_module.scan_messages(str(tmp_path), [], 1, shown)[0]
+
+    message = hook_module.scan_messages(str(tmp_path), [], 5, shown)[0]
+    assert "found 5 unaudited" in message
+    assert "... and 4 more" in message
