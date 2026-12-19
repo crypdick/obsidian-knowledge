@@ -521,6 +521,11 @@ def scan_messages(vault_root: str, all_paths: list[str], count: int, sample: lis
     messages: list[str] = []
     if count > 0:
         sample_block = "\n".join(f"  {s}" for s in sample)
+        if count > len(sample):
+            sample_block += (
+                f"\n  ... and {count - len(sample)} more, possibly in other files; "
+                "list them from .secrets.baseline entries where is_secret is null"
+            )
         messages.append(REMINDER_TEMPLATE.format(count=count, sample=sample_block))
     if leaked_count > 0:
         leaked_block = "\n".join(f"  {s}" for s in leaked_sample)
