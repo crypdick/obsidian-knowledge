@@ -12,6 +12,8 @@ import os
 import secrets
 import sys
 import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal
@@ -41,6 +43,7 @@ from lib.vault_index.mcp_index import (
 from lib.vault_index.mcp_native import register_native_tools
 from lib.vault_index.models import ManagedSearchHit, ManagedSearchReport, SearchReport
 from lib.vault_index.native_vault import restricted_vault_path, run_vault_mutation
+from lib.vault_index.search_budget import search_ttl_seconds
 from lib.vault_index.vault_files import ExpectedDigest, patch_vault_file, read_vault_file, write_vault_file
 from lib.vault_index.vault_listing import ListingReport, list_vault_files
 
@@ -92,6 +95,16 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
     # Search, memory lookup and live diagnostics share one query slot per server.
     search_lock = asyncio.Lock()
 
+    @asynccontextmanager
+    async def query_slot() -> AsyncIterator[None]:
+        # NOTE: docs/MCP.md. Leave five seconds of the client's ten-second
+        # margin for transport and cleanup, including under queue contention.
+        try:
+            async with asyncio.timeout(max(1, search_ttl_seconds()) + 5), search_lock:
+                yield
+        except TimeoutError as exc:
+            raise ValueError("vault search timed out waiting for or running a query; retry") from exc
+
     async def vault_search(
         query: Annotated[str, Field(min_length=1)],
         top_k: Annotated[int | None, Field(gt=0)] = None,
@@ -114,7 +127,7 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
         if all_paths:
             command.append("--all")
         command.extend(["--", query])
-        async with search_lock:
+        async with query_slot():
             stdout, _ = await run_index_command(command, "search")
         report = SearchReport.model_validate(json.loads(stdout))
         return report
@@ -169,7 +182,7 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
         command.extend(f"--query={query}" for query in queries or ())
         if digest_only:
             command.append("--digest-only")
-        async with search_lock:
+        async with query_slot():
             stdout, stderr = await run_index_command(command, "search doctor", accepted_exit_codes=(0, 2))
         if not stdout:
             raise ValueError(stderr.decode(errors="replace").strip() or "vault search doctor failed")
@@ -179,8 +192,7 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     async def vault_search_status() -> IndexStatus:
         """Check readiness, watcher presence, last scan age and queue lag without rebuilding."""
-        async with search_lock:
-            return await asyncio.to_thread(read_index_status, vault)
+        return await asyncio.to_thread(read_index_status, vault)
 
     @server.tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=False))
     async def vault_search_update(force: bool = False, paths: list[str] | None = None) -> IndexUpdate:
