@@ -73,3 +73,35 @@ def test_stateless_http_requests_do_not_cancel_or_duplicate_repair(tmp_path, mon
         assert not cancelled.is_set()
 
     asyncio.run(exercise())
+
+
+def test_status_bypasses_blocked_search_and_queued_doctor_expires(tmp_path, monkeypatch):
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    async def exercise():
+        started = asyncio.Event()
+        release = asyncio.Event()
+        calls = []
+
+        async def run(command, operation, **kwargs):
+            calls.append(operation)
+            started.set()
+            await release.wait()
+            return b'{"mode":"keyword","degraded_reason":null,"hits":[]}', b""
+
+        monkeypatch.setattr("lib.vault_index.mcp_server.run_index_command", run)
+        server = create_server(tmp_path)
+        async with asyncio.timeout(3):
+            search = asyncio.create_task(server.call_tool("vault_search", {"query": "orchid"}))
+            await started.wait()
+            _, status = await server.call_tool("vault_search_status", {})
+            assert status["degraded_reason"] == "index absent"
+            timeout = asyncio.timeout
+            monkeypatch.setattr(asyncio, "timeout", lambda seconds: timeout(0))
+            with pytest.raises(ToolError, match="vault search timed out"):
+                await server.call_tool("vault_search_doctor", {})
+            release.set()
+            await search
+            assert calls == ["search"]
+
+    asyncio.run(exercise())

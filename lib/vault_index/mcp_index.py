@@ -14,7 +14,6 @@ from lib.vault_index.cache_paths import default_cache_dir
 from lib.vault_index.freshness import Freshness, read_freshness
 from lib.vault_index.index_generations import active_cache
 from lib.vault_index.index_state import vector_issue
-from lib.vault_index.search_budget import search_ttl_seconds
 
 
 class IndexStatus(BaseModel):
@@ -84,18 +83,14 @@ async def run_index_command(
     command: list[str],
     operation: str,
     *,
-    deadline_seconds: int | float | None = None,
     accepted_exit_codes: tuple[int, ...] = (0,),
 ) -> tuple[bytes, bytes]:
-    """Run one CLI operation with a deadline and reap its process on cancellation."""
+    """Run one CLI operation under the caller's deadline and reap its process on cancellation."""
     process = await asyncio.create_subprocess_exec(
         *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
     try:
-        stdout, stderr = await asyncio.wait_for(
-            process.communicate(),
-            timeout=deadline_seconds if deadline_seconds is not None else search_ttl_seconds() + 10,
-        )
+        stdout, stderr = await process.communicate()
     finally:
         if process.returncode is None:
             process.kill()

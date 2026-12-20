@@ -127,7 +127,10 @@ against external editors or sync processes.
 Search uses a bounded CLI subprocess and read-only SQLite connections. Cancellation
 kills and reaps the subprocess. Refresh and writes enqueue durable work instead
 of launching indexing subprocesses. Searches still serialize within one server;
-queue waiting is outside the active request deadline.
+search, memory lookup and doctor share one slot. Each request has the configured
+search TTL (minimum one second) plus five seconds for queueing and execution
+combined. Expired requests leave the queue without launching a subprocess.
+`vault_search_status` reads persisted metadata without waiting for this slot.
 
 ### Indexing after writes
 
