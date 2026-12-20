@@ -256,6 +256,39 @@ def test_missing_embedding_does_not_hide_database_errors(tmp_path, monkeypatch):
     asyncio.run(retrieve())
 
 
+def test_multi_chunk_notes_need_only_one_vector_scan(tmp_path, monkeypatch):
+    from lib.vault_index.vector_search import IndexedHybridSearch
+
+    cache = tmp_path / "cache"
+    seed_cache(cache, tmp_path, count=150)
+    with closing(sqlite3.connect(cache / "index.sqlite")) as connection, connection:
+        connection.execute(
+            "UPDATE chunks SET path = ? || (CAST(id AS INTEGER) / 3) || '.md'",
+            (str(tmp_path / "note-"),),
+        )
+    instance = Indexer(tmp_path, cache, VaultIndexConfig(), skip_probe=True)
+    scans = 0
+    original = IndexedHybridSearch.vector_rows
+
+    async def count_scan(*args):
+        nonlocal scans
+        scans += 1
+        return await original(*args)
+
+    async def embed_query(text):
+        return [-1.0, *([0.0] * 1023)]
+
+    monkeypatch.setattr(IndexedHybridSearch, "vector_rows", staticmethod(count_scan))
+    instance._store.embedding_provider.embed_query = embed_query
+    try:
+        report = instance.search_report("no-keyword-match", min_score=0.0, top_k=5)
+        assert report.mode == "hybrid"
+        assert len(report.hits) == 5
+        assert scans == 1
+    finally:
+        asyncio.run(instance._store.close())
+
+
 def test_hybrid_document_pool_cannot_be_consumed_by_one_long_note(tmp_path):
     cache = tmp_path / "cache"
     seed_cache(cache, tmp_path, count=300)

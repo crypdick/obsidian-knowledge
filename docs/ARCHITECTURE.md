@@ -44,8 +44,8 @@ link rewriting; these tools require a live app. Importing `lib` enables beartype
 `vector_search.py` registers a memweave hybrid strategy using sqlite-vec's native
 nearest-neighbor query. Memweave normalizes embeddings, so L2 candidate ordering
 matches cosine ordering; the strategy derives cosine scores from L2 distance
-without fetching vectors a second time and retains the keyword merge. Model and source filters apply before candidate selection. Pools
-are capped at sqlite-vec's 4096-candidate ceiling; large requests never switch
+without fetching vectors a second time and retains the keyword merge. Model and source filters apply before candidate selection. The first scan requests at least 200 chunks so multi-chunk notes need fewer
+repeated nearest-neighbor scans. Pools are capped at sqlite-vec's 4096-candidate ceiling; large requests never switch
 back to exhaustive JSON-vector retrieval. The strategy owns bounded expansion,
 filters digest eligibility, and deduplicates documents before returning candidates.
 Budget exhaustion degrades explicitly to keyword retrieval.
