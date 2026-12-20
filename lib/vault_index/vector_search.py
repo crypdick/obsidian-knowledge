@@ -48,7 +48,9 @@ class IndexedHybridSearch:
         # NOTE: docs/ARCHITECTURE.md documents the bounded candidate pool.
         # Never fall back to exhaustive Python/JSON vector retrieval. Indexer
         # disables vendor expansion; this strategy owns chunk-pool growth.
-        pool = min(4096, limit * self.config.candidate_multiplier)
+        # Each expansion repeats a full nearest-neighbor scan. Start with room
+        # for four chunks per document in the normal 50-document shortlist.
+        pool = min(4096, max(200, limit * self.config.candidate_multiplier))
 
         while True:
             vector_rows = await self.vector_rows(db, query_vec, model, pool, source_filter)
