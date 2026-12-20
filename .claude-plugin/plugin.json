@@ -1,6 +1,6 @@
 {
   "name": "obsidian-knowledge",
-  "version": "3.30.46",
+  "version": "3.30.47",
   "description": "Claude Code plugin that manages an Obsidian knowledge vault: capture, organize, index, and garden",
   "author": {
     "name": "Ricardo Decal"

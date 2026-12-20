@@ -1726,7 +1726,7 @@ wheels = [
 
 [[package]]
 name = "obsidian-knowledge"
-version = "3.30.46"
+version = "3.30.47"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
