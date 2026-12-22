@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from markdown_spans import markdown_text
+from note_frontmatter import frontmatter_envelope
 
 from gardener.conventions import sweep
 from gardener.frontmatter import stacked_marker
@@ -45,9 +46,21 @@ def extract_wikilink_targets(text: str) -> set[str]:
     return set(re.findall(r"\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]", markdown_text(text)))
 
 
+def index_has_body(path: Path) -> bool:
+    """Count even a short redirect. Never infer emptiness from an unreadable map."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        envelope = frontmatter_envelope(text)
+    except (OSError, ValueError):
+        return True
+    body = text[envelope.end() :] if envelope else text
+    body = re.sub(r"<!--.*?-->", "", body, flags=re.DOTALL)
+    return any(line.strip() and not re.match(r"^#{1,6}(?:\s|$)", line.strip()) for line in body.splitlines())
+
+
 def has_visible_content(folder: Path, vault_root: Path) -> bool:
     return any(
-        path.is_file() and path.name != "index.md"
+        path.is_file() and (path.name != "index.md" or index_has_body(path))
         for path in iter_paths(vault_root, folder.relative_to(vault_root).as_posix())
     )
 

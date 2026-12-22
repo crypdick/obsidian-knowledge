@@ -468,6 +468,14 @@ names as well as notes, and are disabled when the character list is absent or
 empty. They retain the maintenance exclusions below. The audit never renames
 paths; use Obsidian's rename/move commands to preserve internal links.
 
+`EMPTY_FOLDER` means no visible file anywhere under the folder other than
+stub `index.md` files. Metadata, blank lines, HTML comments and ATX headings
+alone don't count as a body. Even a short redirect counts. This checks
+presence, not quality. Compare findings with reviewed exceptions in
+`Utility/obsidian-knowledge/needs-attention.md`; leave matching, unchanged
+exceptions alone and check new, changed or uncertain cases. The audit keeps
+reporting all findings and never removes folders.
+
 Folder maps are optional. Only request `--index-coverage` (MCP
 `vault_garden_audit(index_coverage=true)`) for exhaustive navigation checks.
 This adds advisory `MISSING_INDEX` and `NOT_INDEXED` findings outside memory
@@ -481,7 +489,7 @@ Obsidian link-resolution or filename rule.
 
 Repairs default to previews. Use `--apply` for deterministic repairs; preview
 when review would help. Ambiguous link targets and possible stacked frontmatter
-require judgment. Link repairs skip fenced, inline, and indented code examples; ambiguous deep list
+require judgment. Link repairs skip HTML comments and fenced, inline, and indented code examples; ambiguous deep list
 indentation is conservatively left unchanged.
 Maintenance excludes hidden files, dependency directories, protected sources,
 Syncthing conflicts, and symlinks. Writes require a managed path, respect

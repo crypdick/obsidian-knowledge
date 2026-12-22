@@ -40,8 +40,11 @@ Triage findings within the requested scope:
 - Only use `garden audit --index-coverage` for explicitly requested exhaustive
   navigation. Its `MISSING_INDEX` and `NOT_INDEXED` findings are advisory.
   See [optional overviews](lib/index-format.md).
-- `EMPTY_FOLDER`: check sync state and local layout. Do not create empty indexes
-  or delete folders automatically.
+- `EMPTY_FOLDER`: keep raw findings visible. Compare each path and current
+  contents with reviewed exceptions in `needs-attention.md`. Skip repeat triage
+  only for unchanged exceptions. Check sync state and local layout for new,
+  changed or uncertain cases. Do not create empty indexes or delete folders
+  automatically.
 - `DUMPING_GROUND`: classify misplaced dated, design, diary, and conversation
   notes by meaning. Follow [note locations](lib/note-types.md).
 - `STACKED_FRONTMATTER`: inspect with `obsidian-knowledge garden frontmatter NOTE_PATH`; review manually, because markers may be valid thematic breaks.

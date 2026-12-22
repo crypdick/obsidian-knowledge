@@ -1,62 +1,66 @@
-"""Mask Markdown code and escaped brackets without changing source offsets."""
+"""Mask non-semantic Markdown spans without changing source offsets."""
 
 from __future__ import annotations
 
 import re
 
-FENCE_RE = re.compile(r"^(?: {0,3}> ?)* {0,3}(`{3,}|~{3,})(.*?)(?:\r?\n)?$")
-BACKTICKS_RE = re.compile(r"`+")
+TOKEN_RE = re.compile(
+    r"^(?: {0,3}> ?)* {0,3}(?P<fence>`{3,}(?=[^`\r\n]*\r?$)|~{3,})(?P<info>[^\r\n]*)"
+    r"|(?P<indent>^(?: {4}|\t)[^\r\n]*)"
+    r"|(?P<comment><!--)|(?P<ticks>`+)",
+    re.MULTILINE,
+)
+
+
+def _fence_end(content: str, opening: re.Match[str]) -> int:
+    fence = opening["fence"]
+    for token in TOKEN_RE.finditer(content, opening.end()):
+        marker = token["fence"]
+        if marker and marker.startswith(fence) and not token["info"].strip():
+            return token.end()
+    return len(content)
+
+
+def _span_end(content: str, token: re.Match[str]) -> int:
+    if token["fence"]:
+        return _fence_end(content, token)
+    if token["indent"]:
+        return token.end()
+
+    start = token.start()
+    while start > 0 and content[start - 1] == "\\":
+        start -= 1
+    if (token.start() - start) % 2:
+        return token.start()
+
+    if token["comment"]:
+        closing = content.find("-->", token.end())
+        return len(content) if closing == -1 else closing + 3
+
+    for following in TOKEN_RE.finditer(content, token.end()):
+        if following["fence"]:
+            break
+        if following["ticks"] == token["ticks"]:
+            return following.end()
+    return token.start()
 
 
 def markdown_text(content: str) -> str:
-    """Return text with fenced/inline code replaced by spaces, retaining newlines.
+    """Mask code, HTML comments, and escaped brackets, retaining line endings.
 
-    Recognizes variable-length fences, indented examples, and backtick delimiters,
-    including multiline inline spans. Unmatched inline delimiters remain text.
-    Odd-backslash escaped opening brackets cannot start semantic links.
-    This is a small lexical boundary, not a complete Markdown renderer.
+    The first opener owns its span: markers inside comments or code are
+    literal. Unmatched inline delimiters remain text. This is a small lexical
+    boundary, not a complete Markdown renderer.
     """
     masked = list(content)
-
-    def hide(start: int, end: int) -> None:
-        for offset in range(start, end):
-            if content[offset] not in "\r\n":
-                masked[offset] = " "
-
-    fence: str | None = None
     offset = 0
-    for line in content.splitlines(keepends=True):
-        marker = FENCE_RE.match(line)
-        if fence is not None:
-            hide(offset, offset + len(line))
-            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
-                fence = None
-        elif marker and not (marker[1][0] == "`" and "`" in marker[2]):
-            fence = marker[1]
-            hide(offset, offset + len(line))
-        elif line.startswith(("    ", "\t")):
-            # Conservatively preserve indented examples, including ambiguous list indentation.
-            hide(offset, offset + len(line))
-        offset += len(line)
+    while token := TOKEN_RE.search(content, offset):
+        end = _span_end(content, token)
+        for index in range(token.start(), end):
+            if content[index] not in "\r\n":
+                masked[index] = " "
+        offset = max(end, token.end())
 
-    visible = "".join(masked)
-    runs = list(BACKTICKS_RE.finditer(visible))
-    i = 0
-    while i < len(runs):
-        opening = runs[i]
-        # An escaped backtick is ordinary text, not a code delimiter.
-        start = opening.start()
-        while start > 0 and visible[start - 1] == "\\":
-            start -= 1
-        if (opening.start() - start) % 2:
-            i += 1
-            continue
-        closing = next((j for j in range(i + 1, len(runs)) if runs[j][0] == opening[0]), None)
-        if closing is None:
-            i += 1
-        else:
-            hide(opening.start(), runs[closing].end())
-            i = closing + 1
     for match in re.finditer(r"(\\+)\[", "".join(masked)):
         if len(match[1]) % 2:
             masked[match.end() - 1] = " "
