@@ -29,6 +29,7 @@ from lib.vault_index.index_state import embedding_fingerprint, vector_issue
 from lib.vault_index.indexer import Indexer, SyncStats
 from lib.vault_index.models import IndexBusyError, Progress
 from lib.vault_index.vault_listing import visible_name
+from obsidian_knowledge_vendor.memweave.embedding.checkpoint import EmbeddingProgress
 from obsidian_knowledge_vendor.memweave.exceptions import MemWeaveError
 
 logger = logging.getLogger(__name__)
@@ -96,12 +97,20 @@ def directory_event(change: Change, path: Path) -> bool:
 class IndexWorker:
     """File events cancel obsolete work; scans repair missed notifications."""
 
-    def __init__(self, vault: Path, *, quiet_seconds: float | int = 30, scan_seconds: float | int = 3600):
+    def __init__(
+        self,
+        vault: Path,
+        *,
+        quiet_seconds: float | int = 30,
+        scan_seconds: float | int = 3600,
+        embedding_progress: EmbeddingProgress | None = None,
+    ):
         self.vault = vault.resolve()
         self.cache = default_cache_dir(self.vault)
         self.queue = DirtyPaths(self.cache / "pending.sqlite", quiet_seconds=quiet_seconds)
         self.config = load_config()
         self.scan_seconds = scan_seconds
+        self.embedding_progress = embedding_progress
         self.active_path: str | None = None
         self.active_task: asyncio.Task[SyncStats] | None = None
         self.stats = SyncStats(0, 0, 0)
@@ -222,7 +231,7 @@ class IndexWorker:
         instance = Indexer(self.vault, self.target, self.config)
         if not instance.vector_enabled:
             raise IndexBusyError(instance.vector_status)
-        return await instance.index_settled_path(relative)
+        return await instance.index_settled_path(relative, embedding_progress=self.embedding_progress)
 
     async def process_next(self, *, retry_errors: bool = True) -> bool:
         config = load_config()
@@ -335,7 +344,13 @@ def foreground_keyword_reindex(
     return result
 
 
-def foreground_reindex(vault: Path, *, force: bool = False, progress: Progress | None = None) -> SyncStats:
+def foreground_reindex(
+    vault: Path,
+    *,
+    force: bool = False,
+    progress: Progress | None = None,
+    embedding_progress: EmbeddingProgress | None = None,
+) -> SyncStats:
     """Drain the same queue/generation lifecycle without starting a daemon.
 
     Unavailable embeddings retain the explicit keyword-only recovery path.
@@ -344,7 +359,7 @@ def foreground_reindex(vault: Path, *, force: bool = False, progress: Progress |
     """
     cache = default_cache_dir(vault)
     try:
-        worker = IndexWorker(vault, quiet_seconds=0)
+        worker = IndexWorker(vault, quiet_seconds=0, embedding_progress=embedding_progress)
     except BlockingIOError as exc:
         raise IndexBusyError("another index worker is running") from exc
     with (cache / ".worker.lock").open("a") as lock:

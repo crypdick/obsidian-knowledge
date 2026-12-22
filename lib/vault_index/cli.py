@@ -37,29 +37,36 @@ from lib.vault_index.vault_files import read_vault_file, write_vault_file
 
 
 class ReindexProgress:
-    """Render completed operations on a single terminal line."""
+    """Render operation and embedding counts on a single terminal line."""
 
     def __init__(self) -> None:
         self.last_update = 0.0
-        self.shown = False
+        self.line_width = 0
+        self.embedding_shown = False
 
     def __call__(self, done: int, total: int) -> None:
         now = time.monotonic()
-        if done and done < total and now - self.last_update < 0.1:
+        if not self.embedding_shown and done and done < total and now - self.last_update < 0.1:
             return
         width = 30
         filled = width * done // total if total else width
-        print(
-            f"\rReindexing: [{'#' * filled}{'-' * (width - filled)}] {done}/{total} operations",
-            end="",
-            file=sys.stderr,
-            flush=True,
-        )
+        self._render(f"Reindexing: [{'#' * filled}{'-' * (width - filled)}] {done}/{total} operations", now)
+        self.embedding_shown = False
+
+    def embedding(self, ready: int, total: int, cached: int) -> None:
+        now = time.monotonic()
+        if cached < ready < total and now - self.last_update < 0.1:
+            return
+        self._render(f"Embedding note: {ready}/{total} chunks ready ({cached} cached)", now)
+        self.embedding_shown = True
+
+    def _render(self, status: str, now: float) -> None:
+        print(f"\r{status.ljust(self.line_width)}", end="", file=sys.stderr, flush=True)
+        self.line_width = len(status)
         self.last_update = now
-        self.shown = True
 
     def close(self) -> None:
-        if self.shown:
+        if self.line_width:
             print(file=sys.stderr, flush=True)
 
 
@@ -879,7 +886,9 @@ def run_reindex(args: argparse.Namespace) -> int:
                 print("Reindexing: discovering files and preparing the index…", file=sys.stderr, flush=True)
                 progress = ReindexProgress()
                 try:
-                    stats = foreground_reindex(vault, force=args.force, progress=progress)
+                    stats = foreground_reindex(
+                        vault, force=args.force, progress=progress, embedding_progress=progress.embedding
+                    )
                 finally:
                     progress.close()
             else:

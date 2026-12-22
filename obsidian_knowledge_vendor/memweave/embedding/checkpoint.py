@@ -9,6 +9,9 @@ from collections.abc import Awaitable, Callable
 CHECKPOINT_SECONDS = 5.0
 INITIAL_BATCH = 4
 
+# Chunk occurrences ready, total chunks, and chunks ready from cache.
+EmbeddingProgress = Callable[[int, int, int], None]
+
 
 class CheckpointBatcher:
     """Adapt request size to embedder speed; callers persist each returned batch.

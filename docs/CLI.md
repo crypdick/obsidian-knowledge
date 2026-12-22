@@ -383,10 +383,13 @@ with four chunks and growing to at most 64. Completed batches are cached before
 file publication, so interrupted notes can reuse completed work when retried in
 the same generation. File text, vectors, and recorded revision publish together.
 Interactive foreground reindex announces discovery before showing completed
-operations. The counter includes reconciliation and removals, so it does not
-measure embedding throughput. It can stay unchanged while a large note embeds;
-completed batches are cached even before the counter advances. A replacement
-generation is visible only after every pending file settles.
+operations. That counter includes reconciliation and removals, so it does not
+measure embedding throughput. While processing a note, the terminal instead
+shows how many chunks have embeddings ready, including cache hits. It updates
+after completed batch checkpoints, not while waiting for a batch. These counts
+do not include note names or text and appear only on interactive stderr.
+Ready chunks do not mean the note has been published; a replacement generation
+is visible only after every pending file settles.
 
 An offline foreground sync indexes changed files for keyword search. Once the
 embedder returns, a replacement generation restores vector coverage. Provider,
