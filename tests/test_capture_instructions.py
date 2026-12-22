@@ -123,8 +123,6 @@ def test_capture_routes_to_merged_skill_without_overriding_user_policy() -> None
     assert "remember-conversations" not in reason
     assert "remember-conversations" not in primer
     assert not (ROOT / "skills/remember-conversations/SKILL.md").exists()
-    assert "If nothing qualifies, return no visible response whatsoever, including acknowledgments." in reason
-    assert "Do not search or read the vault." in reason
     assert "at most one durable wiki note" not in reason
     assert "one-sentence durable, novel delta" not in reason
     assert "Default output for any Q&A" not in skill
@@ -136,6 +134,22 @@ def test_capture_routes_to_merged_skill_without_overriding_user_policy() -> None
     assert "Don't create notes if they aren't necessary" in skill
     assert "at most 20 bullets or 6000 characters" in " ".join(skill.split())
     assert "second generated memory/index.md" in skill
+
+
+def test_capture_prompt_gates_retrieval_on_a_qualifying_item() -> None:
+    # Instruction contract, not a claim that a model follows the instruction.
+    decision, skip, capture, _changelog = build_reason("/vault").split("\n\n")
+    assert "what new evidence" in decision
+    assert not re.search(r"\b(search|read|look up)\b", decision, re.IGNORECASE)
+    assert skip == (
+        "If nothing qualifies, return no visible response whatsoever, including acknowledgments. "
+        "Do not search or read the vault."
+    )
+    assert capture.startswith("Otherwise, search the vault for existing coverage.")
+    assert (
+        "Decide what merits saving before searching for existing coverage. "
+        "A reminder alone does not warrant a search or note."
+    ) in _read("skills/obsidian-knowledge/SKILL.md").replace("\n", " ")
 
 
 def test_capture_session_key_is_absent_without_session_identity() -> None:
@@ -177,8 +191,15 @@ def test_codex_does_not_register_unsupported_parent_index_reminder():
 
 
 @pytest.mark.parametrize("name", ["obsidian-knowledge", "vault-organizer", "knowledge-curator"])
-def test_filing_and_maintenance_share_organization_rules(name: str) -> None:
-    skill = ROOT / "skills" / name / "SKILL.md"
-    links = re.findall(r"\(([^)]+/organization\.md)\)", skill.read_text(encoding="utf-8"))
-    assert len(links) == 1
-    assert (skill.parent / links[0]).samefile(ROOT / "skills/obsidian-knowledge/references/organization.md")
+@pytest.mark.parametrize("skills_dir", ["skills", "plugins/obsidian-knowledge/skills"])
+def test_skill_resources_resolve_in_source_and_codex_package(name: str, skills_dir: str) -> None:
+    skills = ROOT / skills_dir
+    skill = skills / name / "SKILL.md"
+    links = re.findall(r"\]\(([^:/\s)#][^:\s)#]*\.md)(?:#[^)]+)?\)", skill.read_text(encoding="utf-8"))
+    for link in links:
+        target = (skill.parent / link).resolve()
+        assert target.is_relative_to(skills), (skill, link)
+        assert target.is_file(), (skill, link)
+    organization = [link for link in links if link.endswith("/organization.md")]
+    assert len(organization) == 1
+    assert (skill.parent / organization[0]).samefile(skills / "obsidian-knowledge/references/organization.md")

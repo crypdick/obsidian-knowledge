@@ -57,18 +57,20 @@ def test_build_primer_routes_write_guidance_before_writing(tmp_path: Path):
 
 
 def test_build_primer_routes_to_maps_without_injecting_them(tmp_path: Path):
-    index = tmp_path / "wiki" / "systems" / "knowledge-base" / "index.md"
-    index.parent.mkdir(parents=True)
-    index.write_text("# Knowledge Base\n\n[[agent-operating-profile]]")
+    paths = ("wiki/index.md", "wiki/systems/knowledge-base/index.md")
+    before = build_primer(vault_root=tmp_path, cwd=str(tmp_path))
+    for path in paths:
+        index = tmp_path / path
+        index.parent.mkdir(parents=True, exist_ok=True)
+        index.write_text(f"# Never inline map body: {path}\n")
 
-    text = build_primer(vault_root=tmp_path)
+    text = build_primer(vault_root=tmp_path, cwd=str(tmp_path))
 
-    assert "wiki/systems/knowledge-base/index.md" in text
-    assert "[[agent-operating-profile]]" not in text
+    for path in paths:
+        assert path in text
+    assert text == before
     assert "before consequential decisions" in text
     assert "consider alternatives" in text
-    index.unlink()
-    assert build_primer(vault_root=tmp_path) == text
 
 
 def test_build_primer_treats_missing_repo_memory_as_empty(
@@ -90,6 +92,11 @@ def test_build_primer_treats_missing_repo_memory_as_empty(
     assert "No MEMORY.md exists yet" in text
     assert "treat repo memory as empty" in text
     assert "Do not report its absence as a papercut" in text
+
+    # Size proxy without a tokenizer dependency: this branch has the longest
+    # memory guidance. Leave modest headroom for paths and wording changes.
+    representative_primer = build_primer(vault_root=Path("/vault"))
+    assert len(representative_primer.encode("utf-8")) <= 2400
 
 
 def test_build_primer_reads_existing_repo_memory(
@@ -113,6 +120,7 @@ def test_build_primer_reads_existing_repo_memory(
 
     assert f"Read {memory_file} at session start" in text
     assert "No MEMORY.md exists yet" not in text
+    assert "- durable fact" not in text
 
 
 def test_build_primer_uses_canonical_module_without_path_mutation(
