@@ -9,7 +9,7 @@ SessionStart hook: the vault doctor.
 Runs once at session start when cwd is inside a configured vault.
 Three passes:
 - Pass A: count `- [ ]` entries in Utility/obsidian-knowledge/needs-attention.md
-- Pass B: walk the vault (skip dotfolders and _sources/) and count
+- Pass B: walk the vault (use gardener discovery exclusions) and count
   convention violations using the shared patterns module
 - Pass C: probe the local search model so the agent knows whether
   obsidian-knowledge search is degraded. Cached for 24h in
@@ -40,8 +40,7 @@ from hookslib.patterns import (
 )
 from hookslib.stop_hook import session_debounce
 from hookslib.vault_config import load_vault_roots, matching_vault_root
-
-SKIP_DIRS = {".obsidian", ".config", ".git", ".trash", ".claude", "_sources"}
+from vault_visibility import visible_name
 
 
 def count_needs_attention(vault_root: str) -> int:
@@ -55,9 +54,9 @@ def count_needs_attention(vault_root: str) -> int:
 
 def iter_vault_md_files(vault_root: str) -> Iterator[str]:
     for root, dirs, files in os.walk(vault_root):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+        dirs[:] = [d for d in dirs if visible_name(d)]
         for name in files:
-            if name.endswith(".md"):
+            if name.endswith(".md") and visible_name(name) and not os.path.islink(os.path.join(root, name)):
                 yield os.path.join(root, name)
 
 

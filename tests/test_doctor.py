@@ -105,6 +105,17 @@ def test_skips_dotfolders(subprocess_vault):
     assert out == ""
 
 
+def test_excludes_dependencies_conflicts_and_symlinks(subprocess_vault):
+    vault, env = subprocess_vault
+    hidden = vault / "wiki/node_modules/dependency.md"
+    hidden.parent.mkdir(parents=True)
+    hidden.write_text("[[bad.md]]")
+    (vault / "wiki/link.md").symlink_to(hidden)
+    (vault / "wiki/note.sync-conflict-20261101.md").write_text("[[bad.md]]")
+    (vault / "wiki/.private.md").write_text("[[bad.md]]")
+    assert run_hook(str(vault), env=env) == ""
+
+
 def test_skips_sources_folders(subprocess_vault):
     vault, env = subprocess_vault
     (vault / "wiki" / "_sources").mkdir(parents=True)
