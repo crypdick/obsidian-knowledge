@@ -46,7 +46,7 @@ def build_reason(vault_root: str, session_key: str | None = None) -> str:
         "or fixable friction would change future work? Skip progress and already captured material.\n\n"
         "If nothing qualifies, return no visible response whatsoever, including acknowledgments. "
         "Do not search or read the vault.\n\n"
-        "Otherwise, check existing coverage and update it in place when appropriate. Follow the "
+        "Otherwise, search the vault for existing coverage. Prefer updating it. Follow the "
         "obsidian-knowledge skill's operational notes, including how to fix stale instructions.\n\n"
         f"If a changelog entry is warranted, look in `{changelog_dir}/`. "
         f"{fragment} Do not edit a shared changelog index."
