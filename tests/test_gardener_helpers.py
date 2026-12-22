@@ -31,18 +31,36 @@ def run_garden(name: str, vault: Path, *args: str, input_text: str = "") -> subp
     return subprocess.CompletedProcess(command, code, stdout.getvalue(), stderr.getvalue())
 
 
+def test_default_audit_allows_selective_maps_and_memory(tmp_path: Path) -> None:
+    folder = tmp_path / "wiki" / "topic"
+    memory = folder / "memory"
+    memory.mkdir(parents=True)
+    (memory / "MEMORY.md").write_text("# Memory")
+    (folder / "index.md").write_text("# Selective overview")
+    (folder / "other").mkdir()
+    (folder / "other" / "note.md").write_text("# Note")
+    for i in range(4):
+        (folder / f"2026-01-0{i + 1}.md").write_text("# Event")
+    report = run_garden("audit", tmp_path).stdout
+    assert "NOT_INDEXED" not in report and "MISSING_INDEX" not in report
+    assert "DUMPING_GROUND" in report
+    coverage = run_garden("audit", tmp_path, "--index-coverage").stdout
+    assert "memory" not in coverage
+    assert "MISSING_INDEX" in coverage
+
+
 def test_audit_requires_child_index_not_descendant_link(tmp_path: Path) -> None:
     child = tmp_path / "wiki" / "topic" / "child"
     child.mkdir(parents=True)
     (child / "note.md").write_text("# Note\n")
     (child / "index.md").write_text("# Child\n\n- [[note#Section]] — note\n")
     (child.parent / "index.md").write_text("# Topic\n\n- [[wiki/topic/child/note]] — note\n")
-    result = run_garden("audit", tmp_path)
+    result = run_garden("audit", tmp_path, "--index-coverage")
     assert result.returncode == 0
     assert f"NOT_INDEXED\t{child.parent / 'index.md'}\tentry=child/" in result.stdout
     assert "entry=note.md" not in result.stdout
     (child.parent / "index.md").write_text("# Topic\n\n- [[child/index|Child]] — notes\n")
-    assert "entry=child/" not in run_garden("audit", tmp_path).stdout
+    assert "entry=child/" not in run_garden("audit", tmp_path, "--index-coverage").stdout
 
 
 def test_audit_distinguishes_empty_and_typed_folders(tmp_path: Path) -> None:
@@ -56,7 +74,7 @@ def test_audit_distinguishes_empty_and_typed_folders(tmp_path: Path) -> None:
     (diary / "index.md").write_text("# Diary\n\n- [[archive/index]] — archive\n" + links)
     for i in range(1, 5):
         (diary / f"2026-01-0{i}.md").write_text("# Entry\n")
-    result = run_garden("audit", tmp_path)
+    result = run_garden("audit", tmp_path, "--index-coverage")
     assert result.returncode == 0
     assert "\nDUMPING_GROUND\t" not in result.stdout
     assert f"EMPTY_FOLDER\t{tmp_path / 'wiki' / 'empty'}" in result.stdout
@@ -75,7 +93,7 @@ def test_audit_still_flags_misplaced_dates_and_ancestor_name_collision(tmp_path:
         links += f"- [[2026-01-0{i}]] — entry\n"
     (folder / "topic.md").write_text("# Topic note\n")
     (folder / "index.md").write_text("# Topic\n\n" + links)
-    result = run_garden("audit", tmp_path)
+    result = run_garden("audit", tmp_path, "--index-coverage")
     assert f"\nDUMPING_GROUND\t{folder}\tmisplaced=4" in result.stdout
     assert f"NOT_INDEXED\t{folder / 'index.md'}\tentry=topic.md" in result.stdout
 
@@ -90,14 +108,14 @@ def test_audit_accepts_ancestor_relative_targets_and_literal_caret(tmp_path: Pat
     index.write_text(
         "# Accounts\n- [[accounts/R^n]] — real space\n- [[systems/accounts/diary/index|Diary]] — entries\n"
     )
-    result = run_garden("audit", tmp_path)
+    result = run_garden("audit", tmp_path, "--index-coverage")
     assert f"NOT_INDEXED\t{index}" not in result.stdout
     assert "entry=entry.md" not in result.stdout
 
     index.write_text(
         "# Accounts\n- [[other/accounts/R^n]] — wrong prefix\n- [[systems/accounts/diary/entry]] — descendant\n"
     )
-    result = run_garden("audit", tmp_path)
+    result = run_garden("audit", tmp_path, "--index-coverage")
     assert f"NOT_INDEXED\t{index}\tentry=R^n.md" in result.stdout
     assert f"NOT_INDEXED\t{index}\tentry=diary/" in result.stdout
 
@@ -112,20 +130,22 @@ def test_audit_does_not_credit_a_nearer_shadow_or_wrong_prefix(tmp_path: Path) -
     (folder / "accounts" / "diary" / "index.md").write_text("# Shadow\n")
     index = folder / "index.md"
     index.write_text("# Accounts\n- [[accounts/diary/index]] — nearer shadow\n")
-    assert f"NOT_INDEXED\t{index}\tentry=diary/" in run_garden("audit", tmp_path).stdout
+    assert f"NOT_INDEXED\t{index}\tentry=diary/" in run_garden("audit", tmp_path, "--index-coverage").stdout
 
     (tmp_path / "accounts" / "diary").mkdir(parents=True)
     (tmp_path / "accounts" / "diary" / "index.md").write_text("# Vault-root shadow\n")
     index.write_text("# Accounts\n- [[accounts/diary/index]] — vault-root shadow\n")
-    assert f"NOT_INDEXED\t{index}\tentry=diary/" in run_garden("audit", tmp_path).stdout
+    assert f"NOT_INDEXED\t{index}\tentry=diary/" in run_garden("audit", tmp_path, "--index-coverage").stdout
 
     index.write_text("# Accounts\n- [[wiki/systems/accounts/diary/index.md#^block|Diary]] — exact target\n")
-    assert f"NOT_INDEXED\t{index}\tentry=diary/" not in run_garden("audit", tmp_path).stdout
+    assert (
+        f"NOT_INDEXED\t{index}\tentry=diary/" not in run_garden("audit", tmp_path, "--index-coverage").stdout
+    )
 
     (tmp_path / "diary").mkdir()
     (tmp_path / "diary" / "index.md").write_text("# Root diary\n")
     index.write_text("# Accounts\n- [[diary/index]] — existing vault-root target\n")
-    assert f"NOT_INDEXED\t{index}\tentry=diary/" in run_garden("audit", tmp_path).stdout
+    assert f"NOT_INDEXED\t{index}\tentry=diary/" in run_garden("audit", tmp_path, "--index-coverage").stdout
 
 
 def test_audit_does_not_credit_a_missing_child_index_or_unsafe_target(tmp_path: Path) -> None:
@@ -137,7 +157,7 @@ def test_audit_does_not_credit_a_missing_child_index_or_unsafe_target(tmp_path: 
     index.write_text(
         "# Topic\n- [[child/index]] — missing\n- [[../topic/child/index]] — unsafe\n- [[/child/index]] — absolute\n"
     )
-    result = run_garden("audit", tmp_path)
+    result = run_garden("audit", tmp_path, "--index-coverage")
     assert f"MISSING_INDEX\t{child}" in result.stdout
     assert f"NOT_INDEXED\t{index}\tentry=child/" in result.stdout
 
@@ -151,7 +171,7 @@ def test_audit_does_not_follow_symlink_when_resolving_shortened_target(tmp_path:
     (tmp_path / "topic").symlink_to(folder, target_is_directory=True)
     index = folder / "index.md"
     index.write_text("# Topic\n- [[topic/child/index]] — symlink target\n")
-    assert f"NOT_INDEXED\t{index}\tentry=child/" in run_garden("audit", tmp_path).stdout
+    assert f"NOT_INDEXED\t{index}\tentry=child/" in run_garden("audit", tmp_path, "--index-coverage").stdout
 
 
 def test_index_editor_preserves_sections_and_dry_run(tmp_path: Path) -> None:
@@ -326,7 +346,7 @@ def test_scanners_default_to_configured_vault(
     )
     assert result.returncode == 0, result.stderr
     expected = {
-        "audit": f"MISSING_INDEX\t{vault / 'records'}",
+        "audit": "WIKILINK_EXT\trecords/source.md",
         "links": "records/Default Note.md",
         "questions": "records/source.md\t3\tDefaults select this vault.",
     }

@@ -97,7 +97,7 @@ def test_audit_managed_structure_and_vault_wide_content(tmp_path: Path, capsys) 
     (tmp_path / "Utility/note.md").write_text("# Derivative\n")
     (tmp_path / "personal").mkdir()
     (tmp_path / "personal/note.md").write_text("---\ncreated: today\n---\n\n---\n---\n[[bad.md]]\n")
-    main(["audit", "--vault", str(tmp_path)])
+    main(["audit", "--vault", str(tmp_path), "--index-coverage"])
     output = capsys.readouterr().out
     assert f"MISSING_INDEX\t{tmp_path / 'records'}" in output
     assert f"STACKED_FRONTMATTER\t{tmp_path / 'personal/note.md'}" in output

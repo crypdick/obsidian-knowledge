@@ -1,21 +1,17 @@
-# Index format
+# Optional topic overviews
 
-Create `index.md` for nonempty managed folders unless local layout uses another
-navigation file. Use the folder display name as title, omit frontmatter, and
-link each child file and subfolder. Create child indexes before linking them;
-a descendant link does not replace a child-index link. Empty folders need
-triage, not empty indexes.
+Use an overview to explain ownership, trade-offs, exceptions or reading order.
+Link selectively. Don't mirror the folder listing or duplicate MEMORY.md.
+Preserve metadata and working routes. Example:
 
 ```markdown
-# Folder Name
+# Sync
 
-- [[subfolder/index|Subfolder Display Name]] — orientation phrase
-- [[some-file]] — orientation phrase
+Sync distributes changes; it does not replace [[backups]].
+For conflicts, check [[metadata races]] before changing watcher settings.
 ```
 
-Give each entry a short description that helps readers choose what to open.
-List subfolders first, then files alphabetically. Use path prefixes to resolve
-ambiguous names, especially `index.md`. Add sections when they improve navigation.
+Use path prefixes to disambiguate links, especially sibling indexes.
 
 ## Reviewed index editing
 
@@ -58,7 +54,9 @@ prefix recovery and ambiguity rules.
 
 ## Move files
 
-Use Obsidian moves, not filesystem `mv`, so internal links update:
+Use `obsidian-knowledge move SOURCE DESTINATION` with vault-relative paths
+or native Obsidian moves, not filesystem `mv`. Verify destination and affected
+links; never simulate a move with overwrite/delete. Native example:
 
 ```bash
 obsidian move path="old/path.md" to="new/folder/file.md" silent

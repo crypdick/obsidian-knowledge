@@ -1,14 +1,16 @@
 ---
 name: vault-organizer
 description: >-
-  Maintain Obsidian vault indexes, links, filenames, and note locations. Use for
+  Check Obsidian vault structure, links, filenames, and note locations. Use for
   vault cleanup, substantial structural edits, scheduled maintenance, and
   on-demand vault secret scans.
 ---
 
 # Vault organizer
 
-Maintain indexes, links, filenames, and note locations. Preserve primary note
+Handle structural gardening. Follow [shared organization principles](../obsidian-knowledge/references/organization.md)
+for placement and navigation. Leave semantic review and memory scope to
+[knowledge-curator](../knowledge-curator/SKILL.md). Preserve primary note
 content except for intended link and frontmatter repairs. Use relevant `lib/`
 references as needed.
 
@@ -35,9 +37,9 @@ obsidian-knowledge garden audit
 
 Triage findings within the requested scope:
 
-- `MISSING_INDEX`, `NOT_INDEXED`: create or complete indexes using
-  [index conventions](lib/index-format.md). Describe children usefully; link
-  child indexes, not just descendants.
+- Only use `garden audit --index-coverage` for explicitly requested exhaustive
+  navigation. Its `MISSING_INDEX` and `NOT_INDEXED` findings are advisory.
+  See [optional overviews](lib/index-format.md).
 - `EMPTY_FOLDER`: check sync state and local layout. Do not create empty indexes
   or delete folders automatically.
 - `DUMPING_GROUND`: classify misplaced dated, design, diary, and conversation
@@ -66,8 +68,8 @@ block references, and primary text. Leave intentional concept stubs intact.
 obsidian orphans
 ```
 
-Add managed notes to their parent indexes where appropriate. Respect established
-exceptions and ignore orphans outside managed zones.
+Orphans are not defects. Repair lost context with meaningful links where
+appropriate. Respect established exceptions and managed zones.
 
 ## Question report
 

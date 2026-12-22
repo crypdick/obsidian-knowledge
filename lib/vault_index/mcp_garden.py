@@ -139,9 +139,9 @@ def register_garden_tools(server: FastMCP, vault: Path, file_lock: LockType) -> 
             return await asyncio.to_thread(run_vault_mutation, file_lock, lambda: asyncio.run(command()))
         return await command()
 
-    async def vault_garden_audit() -> GardenReport:
+    async def vault_garden_audit(index_coverage: bool = False) -> GardenReport:
         """Audit vault structure and conventions without writing files."""
-        return await run("audit")
+        return await run("audit", *(["--index-coverage"] if index_coverage else []))
 
     server.add_tool(vault_garden_audit, annotations=readonly)
     server.add_tool(AuditPages(vault_garden_audit).page, name="vault_garden_audit_page", annotations=readonly)

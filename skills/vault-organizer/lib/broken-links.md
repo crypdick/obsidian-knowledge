@@ -35,8 +35,8 @@ If CLI results disagree with file contents, reload Obsidian with
 
 ## Orphans
 
-Run `obsidian orphans`. Add managed-zone orphans to their
-parent index if missing. Ignore orphans outside managed zones and sync conflicts.
+Use `obsidian orphans` as a discovery aid, not a repair queue. Add a link
+only when it restores useful context. Ignore unmanaged notes and sync conflicts.
 
 ## Dead ends
 

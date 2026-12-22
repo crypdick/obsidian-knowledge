@@ -73,7 +73,8 @@ Or ask your agent to use a skill:
 | Skill | Example request | Result |
 | --- | --- | --- |
 | `obsidian-knowledge` | "Find my notes on this project." or "Remember this decision." | Search and maintain vault notes, preserve conversation outcomes, and record papercuts. |
-| `vault-organizer` | "Organize my vault and fix broken links." | Maintain indexes, filenames, and links; report ambiguous cases. |
+| `vault-organizer` | "Organize my vault and fix broken links." | Check structure, filenames and links; maintain optional overviews. |
+| `knowledge-curator` | "Review our repo memory for misplaced or outdated decisions." | Check scope and evidence, reconcile stale guidance and preserve rationale. |
 
 Vault organization requires the Obsidian CLI. In Obsidian, enable
 **Settings > General > Command line interface**, **Use [[Wikilinks]]**, and

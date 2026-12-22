@@ -118,6 +118,7 @@ def test_capture_routes_to_merged_skill_without_overriding_user_policy() -> None
     skill = _read("skills/obsidian-knowledge/SKILL.md")
     primer = _read("hooks/hookslib/primer.py")
 
+    assert "Since the last review" in reason
     assert "obsidian-knowledge skill" in reason
     assert "remember-conversations" not in reason
     assert "remember-conversations" not in primer

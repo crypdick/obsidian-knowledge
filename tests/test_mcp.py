@@ -131,6 +131,7 @@ def test_shared_gardener_diagnostics_and_native_actions(tmp_path, monkeypatch):
         with pytest.raises(ToolError, match="audit snapshot"):
             await call("vault_garden_audit_page", snapshot="unknown")
         monkeypatch.setattr(mcp_garden, "AUDIT_POLL_SECONDS", 0)
+        await call("vault_garden_audit", index_coverage=True)
         started = await call("vault_garden_audit_page")
         assert started["status"] == "running"
         assert (await call("vault_garden_audit_page"))["snapshot"] == started["snapshot"]

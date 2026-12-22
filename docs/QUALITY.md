@@ -49,5 +49,6 @@ The session primer owns runtime vault and memory context. The
 [obsidian-knowledge skill](https://github.com/crypdick/obsidian-knowledge/blob/main/skills/obsidian-knowledge/SKILL.md)
 owns capture, filing, memory limits, changelogs, and papercuts. The
 [vault-organizer skill](https://github.com/crypdick/obsidian-knowledge/blob/main/skills/vault-organizer/SKILL.md)
-owns maintenance guidance. Keep reminders focused on routing rather than
+owns structural maintenance. The knowledge-curator skill owns semantic review.
+All three use `skills/obsidian-knowledge/references/organization.md`. Keep reminders focused on routing rather than
 repeating those procedures.

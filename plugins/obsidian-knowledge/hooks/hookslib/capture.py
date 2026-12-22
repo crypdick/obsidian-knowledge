@@ -42,11 +42,11 @@ def build_reason(vault_root: str, session_key: str | None = None) -> str:
         else "Reuse this session's fragment or create one."
     )
     return (
-        "Review this session for reusable knowledge, user research, consequential changes, "
-        "or fixable workflow papercuts.\n\n"
+        "Since the last review (or session start), what new evidence, decision, research "
+        "or fixable friction would change future work? Skip progress and already captured material.\n\n"
         "If nothing qualifies, return no visible response whatsoever, including acknowledgments. "
         "Do not search or read the vault.\n\n"
-        "Otherwise, search the vault for existing coverage. Before writing, follow the "
+        "Otherwise, check existing coverage and update it in place when appropriate. Follow the "
         "obsidian-knowledge skill's operational notes, including how to fix stale instructions.\n\n"
         f"If a changelog entry is warranted, look in `{changelog_dir}/`. "
         f"{fragment} Do not edit a shared changelog index."

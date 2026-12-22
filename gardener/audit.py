@@ -18,7 +18,7 @@ SKIP_PATTERNS = [
     re.compile(r"^TODO-", re.IGNORECASE),
     re.compile(r"^CLAUDE", re.IGNORECASE),
 ]
-TYPED_SUBFOLDERS = {"plans", "convos", "diary", "reference", "_sources", "archive"}
+TYPED_SUBFOLDERS = {"memory", "plans", "convos", "diary", "reference", "_sources", "archive"}
 DUMPING_GROUND_SKIP_NAMES = {"archive", "_sources", "Utility"}
 DUMPING_GROUND_THRESHOLD = 4
 AUDIT_SKIP_ZONES = {"Utility"}
@@ -65,7 +65,7 @@ def linked_entries(targets: set[str], folder: Path, vault_root: Path) -> set[Pat
     return entries
 
 
-def audit_folder(folder: Path, vault_root: Path) -> list[str]:
+def audit_folder(folder: Path, vault_root: Path, *, index_coverage: bool = False) -> list[str]:
     issues: list[str] = []
 
     if not has_visible_content(folder, vault_root):
@@ -81,9 +81,30 @@ def audit_folder(folder: Path, vault_root: Path) -> list[str]:
     children_dirs = [d for d in children if d.is_dir() and has_visible_content(d, vault_root)]
     children_md = [f for f in children if f.is_file() and f.suffix == ".md"]
 
+    if index_coverage and folder.name != "memory":
+        issues.extend(check_index(folder, vault_root, children_dirs, children_md))
+
+    has_subfolders = len(children_dirs) > 0
+    if has_subfolders and folder.name not in DUMPING_GROUND_SKIP_NAMES | TYPED_SUBFOLDERS:
+        inline_files = [f for f in children_md if not is_skipped(f.name) and f.name.lower() != "index.md"]
+        misplaced = [f for f in inline_files if is_misplaced_inline(f.name)]
+        if len(misplaced) >= DUMPING_GROUND_THRESHOLD:
+            issues.append(
+                f"DUMPING_GROUND\t{folder}\t"
+                f"misplaced={len(misplaced)}\tinline_total={len(inline_files)}\t"
+                f"subfolders={len(children_dirs)}"
+            )
+
+    return issues
+
+
+def check_index(
+    folder: Path, vault_root: Path, children_dirs: list[Path], children_md: list[Path]
+) -> list[str]:
+    issues: list[str] = []
     index = folder / "index.md"
 
-    if index not in children:
+    if index not in children_md:
         issues.append(f"MISSING_INDEX\t{folder}")
         return issues
 
@@ -97,19 +118,8 @@ def audit_folder(folder: Path, vault_root: Path) -> list[str]:
             issues.append(f"NOT_INDEXED\t{index}\tentry={md.name}")
 
     for d in children_dirs:
-        if d / "index.md" not in linked:
+        if d.name != "memory" and d / "index.md" not in linked:
             issues.append(f"NOT_INDEXED\t{index}\tentry={d.name}/")
-
-    has_subfolders = len(children_dirs) > 0
-    if has_subfolders and folder.name not in DUMPING_GROUND_SKIP_NAMES | TYPED_SUBFOLDERS:
-        inline_files = [f for f in children_md if not is_skipped(f.name) and f.name.lower() != "index.md"]
-        misplaced = [f for f in inline_files if is_misplaced_inline(f.name)]
-        if len(misplaced) >= DUMPING_GROUND_THRESHOLD:
-            issues.append(
-                f"DUMPING_GROUND\t{folder}\t"
-                f"misplaced={len(misplaced)}\tinline_total={len(inline_files)}\t"
-                f"subfolders={len(children_dirs)}"
-            )
 
     return issues
 
@@ -141,11 +151,11 @@ def walk_vault_for_stacked_frontmatter(vault_root: Path) -> list[str]:
     return issues
 
 
-def walk_managed(vault_root: Path, zone: str) -> list[str]:
+def walk_managed(vault_root: Path, zone: str, *, index_coverage: bool) -> list[str]:
     all_issues: list[str] = []
     for folder in iter_paths(vault_root, zone):
         if folder.is_dir():
-            all_issues.extend(audit_folder(folder, vault_root))
+            all_issues.extend(audit_folder(folder, vault_root, index_coverage=index_coverage))
 
     return all_issues
 
@@ -153,6 +163,12 @@ def walk_managed(vault_root: Path, zone: str) -> list[str]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vault", dest="vault_root", type=Path, help="default: configured vault")
+    parser.add_argument(
+        "--index-coverage",
+        action="store_true",
+        default=None,
+        help="check exhaustive navigation outside memory folders",
+    )
     return parser.parse_args(argv)
 
 
@@ -163,7 +179,7 @@ def main(argv: list[str] | None = None) -> None:
     zones = [z for z in OrganizerPolicy.load().ai_managed if z not in AUDIT_SKIP_ZONES]
     issues: list[str] = []
     for zone in zones:
-        issues.extend(walk_managed(vault_root, zone))
+        issues.extend(walk_managed(vault_root, zone, index_coverage=bool(args.index_coverage)))
     issues.extend(walk_vault_for_stacked_frontmatter(vault_root))
     issues.extend(sweep(vault_root))
 
