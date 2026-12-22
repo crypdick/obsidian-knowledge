@@ -82,7 +82,7 @@ from obsidian_knowledge_vendor.memweave._progress import (
 from obsidian_knowledge_vendor.memweave.chunking.markdown import chunk_markdown
 from obsidian_knowledge_vendor.memweave.config import MemoryConfig
 from obsidian_knowledge_vendor.memweave.embedding.cache import evict_cache_if_needed, get_cached_embeddings, store_embedding
-from obsidian_knowledge_vendor.memweave.embedding.checkpoint import CheckpointBatcher
+from obsidian_knowledge_vendor.memweave.embedding.checkpoint import CheckpointBatcher, EmbeddingProgress
 from obsidian_knowledge_vendor.memweave.embedding.prefetch import PREFETCH_FILES, prefetch_embeddings
 from obsidian_knowledge_vendor.memweave.embedding.provider import EmbeddingProvider, LiteLLMEmbeddingProvider
 from obsidian_knowledge_vendor.memweave.embedding.vectors import normalize_embedding
@@ -656,7 +656,13 @@ class MemWeave:
         )
         return result
 
-    async def add(self, path: str | Path, *, force: bool = False) -> IndexResult:
+    async def add(
+        self,
+        path: str | Path,
+        *,
+        force: bool = False,
+        embedding_progress: EmbeddingProgress | None = None,
+    ) -> IndexResult:
         """Index a single file immediately.
 
         Same as ``index()`` but operates on one file only. Useful for
@@ -666,6 +672,8 @@ class MemWeave:
         Args:
             path:  Absolute or workspace-relative path to the ``.md`` file.
             force: Re-index even if the hash hasn't changed.
+            embedding_progress: Report cache hits and ready embeddings after each
+                batch checkpoint, before publishing the file.
 
         Returns:
             ``IndexResult`` with counts for this single file.
@@ -688,7 +696,9 @@ class MemWeave:
         start = time.monotonic()
         try:
             before = build_file_entry(abs_path)["hash"]
-            result = await self._index_file(abs_path, workspace, force=force)
+            result = await self._index_file(
+                abs_path, workspace, force=force, embedding_progress=embedding_progress
+            )
             if build_file_entry(abs_path)["hash"] != before:
                 raise OSError(f"File changed during indexing: {abs_path}")
             await self._store.commit()
@@ -868,6 +878,7 @@ class MemWeave:
         workspace: Path,
         *,
         force: bool = False,
+        embedding_progress: EmbeddingProgress | None = None,
     ) -> dict[str, int]:
         """Index a single file. Returns dict with stats."""
         assert self._store is not None
@@ -953,6 +964,9 @@ class MemWeave:
         # Embed cache misses
         miss_indices = [i for i, th in enumerate(text_hashes) if th not in cached_embeds]
         miss_texts = [chunk_texts[i] for i in miss_indices]
+        cached_chunks = ready_chunks = len(chunks) - len(miss_indices)
+        if embedding_progress is not None:
+            embedding_progress(ready_chunks, len(chunks), cached_chunks)
 
         p = self.config.progress
         if embeddings_cached:
@@ -998,6 +1012,11 @@ class MemWeave:
                     # No file rows have been changed yet. Persist expensive API
                     # work even when this file cannot finish within one attempt.
                     await self._store.commit()
+                if embedding_progress is not None:
+                    completed = sum(bool(vec) for vec in batch_vecs)
+                    if completed:
+                        ready_chunks += completed
+                        embedding_progress(ready_chunks, len(chunks), cached_chunks)
                 start += len(batch)
 
         # Merge cached + new embeddings in original order

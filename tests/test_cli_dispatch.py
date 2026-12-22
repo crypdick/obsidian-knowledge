@@ -84,7 +84,7 @@ def test_reindex_progress_is_interactive_only(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "default_cache_dir_for_vault", lambda _vault: tmp_path / "cache")
     monkeypatch.setattr("sys.stderr.isatty", lambda: True)
 
-    def reindex(vault, *, force, progress):
+    def reindex(vault, *, force, progress, embedding_progress):
         assert "discovering files" in capsys.readouterr().err
         progress(0, 2)
         progress(2, 2)
@@ -104,7 +104,15 @@ def test_reindex_progress_throttles_and_handles_empty(capsys, monkeypatch):
     progress.close()
     progress(0, 0)
     progress(1, 2)
+    progress.embedding(2, 8, 2)
+    progress.embedding(3, 8, 2)
+    progress.embedding(8, 8, 2)
+    progress(2, 3)
     progress.close()
     output = capsys.readouterr().err
     assert "0/0" in output
     assert "1/2" not in output
+    assert "2/8 chunks ready (2 cached)" in output
+    assert "3/8 chunks ready" not in output
+    assert "8/8 chunks ready (2 cached)" in output
+    assert output.rstrip().endswith("2/3 operations")

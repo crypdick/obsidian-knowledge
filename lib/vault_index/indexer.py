@@ -75,6 +75,7 @@ from lib.vault_index.search_budget import semantic_deadline
 from lib.vault_index.snippets import with_snippets
 from lib.vault_index.vector_search import CandidateBudgetError, IndexedHybridSearch
 from obsidian_knowledge_vendor import memweave
+from obsidian_knowledge_vendor.memweave.embedding.checkpoint import EmbeddingProgress
 
 # Local embeddings do not need a public model-pricing download. LiteLLM reads
 # this at its first lazy import; preserve an explicit operator override.
@@ -377,13 +378,15 @@ class Indexer:
         finally:
             await self._store.close()
 
-    async def index_settled_path(self, relative: str) -> SyncStats:
+    async def index_settled_path(
+        self, relative: str, *, embedding_progress: EmbeddingProgress | None = None
+    ) -> SyncStats:
         """Commit one settled file, rolling back interrupted or superseded work."""
         path = index_path(self.vault_root, relative)
         try:
             with index_lock(self.cache_dir, exclusive=True, blocking=False):
                 if indexable(self.vault_root, relative, self.config):
-                    result = await self._store.add(path, force=True)
+                    result = await self._store.add(path, force=True, embedding_progress=embedding_progress)
                     stats = SyncStats(result.files_indexed, result.files_skipped, 0)
                 else:
                     stats = SyncStats(0, 0, int(await self._store.remove(path)))
