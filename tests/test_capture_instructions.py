@@ -118,6 +118,7 @@ def test_capture_routes_to_merged_skill_without_overriding_user_policy() -> None
     skill = _read("skills/obsidian-knowledge/SKILL.md")
     primer = _read("hooks/hookslib/primer.py")
 
+    assert "Since the last review" in reason
     assert "obsidian-knowledge skill" in reason
     assert "remember-conversations" not in reason
     assert "remember-conversations" not in primer
@@ -173,3 +174,11 @@ def test_codex_does_not_register_unsupported_parent_index_reminder():
     config = json.loads(_read("hooks/codex-hooks.json"))
     commands = [hook["command"] for group in config["hooks"]["Stop"] for hook in group["hooks"]]
     assert all("nudge-index-sync" not in command for command in commands)
+
+
+@pytest.mark.parametrize("name", ["obsidian-knowledge", "vault-organizer", "knowledge-curator"])
+def test_filing_and_maintenance_share_organization_rules(name: str) -> None:
+    skill = ROOT / "skills" / name / "SKILL.md"
+    links = re.findall(r"\(([^)]+/organization\.md)\)", skill.read_text(encoding="utf-8"))
+    assert len(links) == 1
+    assert (skill.parent / links[0]).samefile(ROOT / "skills/obsidian-knowledge/references/organization.md")

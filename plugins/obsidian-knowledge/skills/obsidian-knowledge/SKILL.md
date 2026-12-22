@@ -9,8 +9,10 @@ description: >-
 # Obsidian vault memory
 
 Save knowledge that helps future work: reusable findings, user preferences,
-research, consequential changes, and actionable tooling friction. Retrieve vault
-knowledge when requested. Don't create notes if they aren't necessary.
+research, consequential changes, and actionable tooling friction. Retrieve on request and before consequential decisions or
+recurring fixes when past incidents or constraints could change the answer.
+Seek causes and constraints, not just the prior solution. Verify assumptions
+against current evidence and consider alternatives. Don't create notes if they aren't necessary.
 
 ## Capture goals
 
@@ -56,7 +58,8 @@ exact-string tools for literal names or phrases.
 
 ### Filing location
 
-Use a known destination directly. Consult local naming conventions, indexes,
+Apply [shared organization principles](references/organization.md) before filing.
+Choose by subject, not the current checkout. Use a known destination directly. Consult local naming conventions, indexes,
 or search only when the destination or applicable convention is unknown.
 
 | Content | Location and filename |
@@ -89,9 +92,8 @@ complete result with `--replace`. The command rejects blank input, path escapes,
 and accidental overwrites, and verifies its own writes; no separate readback
 is needed after success. Create the note before linking it from an index.
 
-Update the folder's `index.md`
-using the same read and replace workflow. For a new folder, also link its
-index from the parent.
+Folder indexes are optional. Update a topic overview only when navigation or
+understanding improves; don't maintain exhaustive child lists by default.
 
 New notes receive creation-only metadata when the vault configures
 `note_creation.template` and declares defaults in that template. Supply the intended body
@@ -102,12 +104,12 @@ Use `[[wikilinks]]` for related notes.
 
 ### Agent memory
 
-Use the repo or host memory directory supplied by the session primer.
+Use the primer's directory only for durable constraints specific to that
+repo or host that matter across tasks and are not obvious from local docs.
 Keep `MEMORY.md` as a small index linking to per-fact `.md` files: at most
 20 bullets or 6000 characters, summaries under 30 words, and per-fact notes
 under 200 words. Consolidate at the cap. Do not create a second generated memory/index.md.
-Keep `wiki/systems/knowledge-base/index.md` as a thin, bounded wikilink index
-with details in linked notes. Temporary handoffs belong in campaign records.
+Temporary handoffs belong in campaign records.
 
 ### Changelog entry
 

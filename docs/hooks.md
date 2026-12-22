@@ -91,7 +91,11 @@ Remote owner/repository names must be portable path components, never `.` or
 `..`; unsupported origins fall back to sanitized host identity. Composed memory
 paths must remain inside the wiki, including when existing symlinks resolve.
 Each directory contains a small `MEMORY.md` index linked to individual facts.
-Shared profile memory uses `wiki/systems/knowledge-base/index.md`.
+The primer points to `wiki/index.md` and `wiki/systems/knowledge-base/index.md`
+without injecting either. Consult history before consequential choices when it
+could affect the outcome. Check assumptions rather than following precedent.
+Scope startup memory to non-obvious constraints relevant across that repo or
+host; file other material by subject.
 
 The memory-routing guard blocks modifications anywhere under
 `~/.claude/projects/*/memory/` and `~/.codex/memories/`, including `MEMORY.md`
@@ -120,7 +124,7 @@ Recovery procedures load only when a failure occurs. Codex hooks run from the
 installed CLI package, which does not bundle skills; use the skill path supplied
 by the host rather than resolving this reference beside the hook script.
 
-The first eligible Stop in a session prompts for capture. Another reminder
+The first eligible Stop prompts for capture. Review only new material since the previous review. Another reminder
 requires both a new human turn and five minutes since the last reminder.
 Suppressed turns don't extend the cooldown. Without a readable transcript,
 the hook prompts at most once per session.

@@ -123,7 +123,7 @@ def exercise(executable: str, root: Path) -> None:
                 "obsidian-knowledge harness" in json.loads(output)["hookSpecificOutput"]["additionalContext"]
             )
     for kind in ("capture-session", "nudge-index-sync"):
-        stop_payload = json.dumps({"session_id": f"{root.name}-{kind}"})
+        stop_payload = json.dumps({"session_id": f"{root}-{kind}"})
         output = run("_hook", "stop", "--kind", kind, content=stop_payload)
         if kind == "capture-session":
             assert json.loads(output)["decision"] == "block"

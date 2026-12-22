@@ -98,6 +98,7 @@ def test_remote_search(client, tmp_path, capsys):
     ("args", "data", "params"),
     [
         (["audit"], b"", {}),
+        (["audit", "--index-coverage"], b"", {"index_coverage": True}),
         (
             ["links", "--format=json"],
             b"[]",

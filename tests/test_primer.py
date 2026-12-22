@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from hookslib.primer import KNOWLEDGE_BASE_INDEX_MAX_CHARS, build_primer
+from hookslib.primer import build_primer
 from hookslib.repo_memory import MemoryTarget
 
 
@@ -56,29 +56,19 @@ def test_build_primer_routes_write_guidance_before_writing(tmp_path: Path):
     assert "~/.codex/memories/" in text
 
 
-def test_build_primer_injects_knowledge_base_index_with_cap(tmp_path: Path):
+def test_build_primer_routes_to_maps_without_injecting_them(tmp_path: Path):
     index = tmp_path / "wiki" / "systems" / "knowledge-base" / "index.md"
     index.parent.mkdir(parents=True)
     index.write_text("# Knowledge Base\n\n[[agent-operating-profile]]")
 
     text = build_primer(vault_root=tmp_path)
 
-    assert "Knowledge-base memory index" in text
-    assert "[[agent-operating-profile]]" in text
-    assert f"capped at {KNOWLEDGE_BASE_INDEX_MAX_CHARS} chars" in text
-
-
-def test_build_primer_truncates_large_knowledge_base_index(tmp_path: Path):
-    index = tmp_path / "wiki" / "systems" / "knowledge-base" / "index.md"
-    index.parent.mkdir(parents=True)
-    index.write_text("x" * (KNOWLEDGE_BASE_INDEX_MAX_CHARS + 100))
-
-    text = build_primer(vault_root=tmp_path)
-
-    injected = text.split("Knowledge-base memory index", 1)[1]
-
-    assert "[truncated — open the vault note for the full index]" in injected
-    assert len(injected) < KNOWLEDGE_BASE_INDEX_MAX_CHARS + 500
+    assert "wiki/systems/knowledge-base/index.md" in text
+    assert "[[agent-operating-profile]]" not in text
+    assert "before consequential decisions" in text
+    assert "consider alternatives" in text
+    index.unlink()
+    assert build_primer(vault_root=tmp_path) == text
 
 
 def test_build_primer_treats_missing_repo_memory_as_empty(
