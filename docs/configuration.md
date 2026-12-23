@@ -42,7 +42,7 @@ desktop apps, MCP services and host CLI creation. Shared groups grant access but
 do not make new files share an owner. Atomic replacement preserves the existing
 UID/GID and fails safely when the writer cannot retain them.
 
-To route host CLI `write`, `patch`, `append`, `copy`, `mkdir`, `papercut`, and `garden` calls
+To route host CLI `write`, `patch`, `append`, `copy`, `create-from-template`, `mkdir`, `papercut`, and `garden` calls
 through the same identity, set an argument-vector prefix in the host-local `vaults.yaml`:
 
 ```yaml
@@ -100,6 +100,46 @@ are relative to that root, regardless of the working directory. Use
 `obsidian-knowledge write Utility/obsidian-knowledge/...` for state files;
 CLI and MCP writes reject `wiki/Utility/...` before creating directories.
 Existing misplaced files remain readable for recovery.
+
+### Note templates
+
+By default `templates` lists visible Markdown files under `Templates/` by
+relative name without `.md`. In shared `config.yaml`, set `names` to offer
+only standalone notes, in menu order. Paths are relative to the template
+folder. Missing files are omitted. The clock uses the host timezone unless
+you set an IANA timezone.
+
+```yaml
+note_templates:
+  folder: Templates
+  timezone: America/Los_Angeles
+  names:
+    daily: Temporal/daily_template
+    quick-note: Temporal/quick_note_template
+    book: Inputs/book_template
+  paths:
+    book: library/Books/{{title}}
+```
+
+Use `paths` for templates whose scripted destinations are stale. These entries
+require a title. An explicit `--path` takes precedence over both the configured
+path and the script.
+
+Only explicit template creation runs the offline renderer. It handles
+`{{title}}`, `{{date}}`, `{{time}}`, Moment date formats, Templater expression
+and execution tags, note moves and renames, cursor removal, new-note
+frontmatter, title and year prompts, literal wikilink includes, and direct
+`tp.user.NAME` helpers in `Scripts/NAME.js`. ISO week numbers use the ISO
+week year, even at a calendar year boundary.
+
+This is not the desktop plugin. A disposable QuickJS process has no host
+callbacks, clipboard, editor, network or access to the live app. It receives
+only render inputs, not a vault mount through JavaScript. Each template,
+include or script is limited to 1 MiB. The JS heap is limited to 32 MiB and
+the worker times out after three seconds. Keep editor actions, plugin-specific
+imports and fragments out of `names`. Test a template with a fresh `--path`
+before offering it to agents. Only the final Markdown file is published,
+with the same creation defaults as `write`.
 
 ### Note creation
 

@@ -83,6 +83,12 @@ binary files as embedded resources.
   and invalid UTF-8 files are skipped. Check `truncated` and
   `skipped_large_files`: results can be incomplete due to count limits,
   files over 6 MiB, the 1 MiB response budget or the search deadline.
+- `vault_templates()` returns `{"templates": [...]}` with the configured names.
+- `vault_create_from_template(template, title=None, date=None, path=None)`
+  renders a [note template](configuration.md#note-templates) without opening
+  Obsidian. Use a listed name, an optional title and a `YYYY-MM-DD` date.
+  An explicit vault-relative path overrides the template's destination.
+  Returns the verified final `path` and `index`. Existing files are never replaced.
 - `vault_mkdir(path)` ensures a visible directory exists, including parents.
 - `vault_copy(from_path, to_path)` copies a visible regular file, including
   empty and binary files, without applying creation defaults or rewriting
@@ -157,7 +163,7 @@ safeguards. Agent lifecycle hooks do not run on MCP calls. Gardener tools
 apply the same managed-zone policy as their CLI counterparts.
 The additional app tools below use the official Obsidian CLI.
 
-Writes, patches, appends, copies and directory creation serialize within one server, including when a client cancels
+Writes, template creations, patches, appends, copies and directory creation serialize within one server, including when a client cancels
 while its write thread is still running. Guarded write, patch and append baseline checks detect edits
 before replacement but cannot guarantee atomic comparison and replacement
 against external editors or sync processes.
@@ -172,7 +178,7 @@ combined. Expired requests leave the queue without launching a subprocess.
 
 ### Indexing after writes
 
-`vault_write`, `vault_patch`, `vault_append`, `vault_copy`, `vault_delete`, and `vault_move`
+`vault_write`, `vault_create_from_template`, `vault_patch`, `vault_append`, `vault_copy`, `vault_delete`, and `vault_move`
 return `index="queued"` after notifying the worker. Notification failure returns
 `deferred to next scan: REASON` without failing the completed mutation. Renames
 queue both paths; deletion removes old entries after processing. Watchers and

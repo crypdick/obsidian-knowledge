@@ -27,6 +27,10 @@ import LiteLLM.
 `note_creation.py` reads the opt-in declarative creation defaults from a configured template
 and adds missing creation metadata before a new note's atomic write, without
 running Templater or changing existing notes.
+`templates.py` handles explicit template discovery and creation. It sends
+JSON to an isolated `template_worker.py` subprocess. The worker runs the
+offline Templater subset in `template_worker.js`; the parent validates the
+result and owns the sole create-only write. See [note templates](configuration.md#note-templates).
 `vault_listing.py` provides visible traversal and bounded directory discovery.
 `vault_rg.py` scans live files using Pydantic Core's Rust regex engine.
 `vault_inspect.py` handles bounded text windows and metadata. The

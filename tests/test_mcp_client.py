@@ -242,3 +242,14 @@ def test_native_garden_reads(client, monkeypatch, tmp_path, capsys):
         assert json.loads(capsys.readouterr().out) == expected
     with pytest.raises(SystemExit):
         client("garden", "unresolved", "--offset", "-1")
+
+
+def test_remote_templates(client, tmp_path, capsys):
+    folder = tmp_path / "remote/Templates"
+    folder.mkdir()
+    (folder / "daily.md").write_text('<% tp.file.move("Diary/" + tp.date.now()) %>entry')
+    assert client("templates") == 0
+    assert json.loads(capsys.readouterr().out) == {"templates": ["daily"]}
+    assert client("create-from-template", "daily", "--date", "2028-02-29") == 0
+    assert capsys.readouterr().out == "Diary/2028-02-29.md\n"
+    assert (tmp_path / "remote/Diary/2028-02-29.md").read_text() == "entry"

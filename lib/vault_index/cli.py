@@ -497,7 +497,16 @@ def run_papercut(
 
 def run_host_write_command(command: str, repository: str | None, vault: Path | None) -> int | None:
     """Delegate host note mutations without changing their caller's identity."""
-    if command not in {"write", "patch", "append", "copy", "mkdir", "papercut", "garden"}:
+    if command not in {
+        "write",
+        "patch",
+        "append",
+        "copy",
+        "create-from-template",
+        "mkdir",
+        "papercut",
+        "garden",
+    }:
         return None
     # NOTE: docs/configuration.md, Host writer command: preserve stdin and cwd;
     # never fall back to creating notes as a different identity after failure.
