@@ -45,6 +45,7 @@ from lib.vault_index.mcp_native import register_native_tools
 from lib.vault_index.models import ManagedSearchHit, ManagedSearchReport, SearchReport
 from lib.vault_index.native_vault import restricted_vault_path, run_vault_mutation
 from lib.vault_index.search_budget import search_ttl_seconds
+from lib.vault_index.templates import create_from_template, list_templates
 from lib.vault_index.vault_files import (
     ExpectedDigest,
     VaultEdit,
@@ -344,6 +345,24 @@ def create_server(
             run_vault_mutation, file_lock, partial(make_vault_directory, vault, Path(path))
         )
         return {"path": target.relative_to(vault).as_posix(), "status": "directory ready"}
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False))
+    async def vault_templates() -> dict[str, list[str]]:
+        """List available names for vault_create_from_template."""
+        return await asyncio.to_thread(list_templates, vault)
+
+    @server.tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=False))
+    async def vault_create_from_template(
+        template: str,
+        title: str | None = None,
+        date: str | None = None,
+        path: str | None = None,
+    ) -> dict[str, str]:
+        """Create only. Use a name from vault_templates, optional title, YYYY-MM-DD date or path override. Returns the final vault-relative path."""
+        relative = await asyncio.to_thread(
+            run_vault_mutation, file_lock, partial(create_from_template, vault, template, title, date, path)
+        )
+        return {"path": relative, "index": await refresh_index(vault, [relative])}
 
     register_inspection_tools(server, vault)
 

@@ -70,6 +70,8 @@ Use these commands to configure, search, and maintain the vault:
 | `read-text PATH... [--lines START:END]` | Read UTF-8 windows with continuation and per-path errors. Use `--tail N` instead of a line range for the end of each file. |
 | `stat PATH... [--sha256]` | Inspect exact paths, including missing entries, file size, modification time and optional full-file digest. |
 | `rg PATTERN [PATH...]` | Match visible text files directly, including JSON and CSV. Neither the search index nor Obsidian is needed. |
+| `templates` | List note template names as JSON. |
+| `create-from-template TEMPLATE [--title TITLE] [--date YYYY-MM-DD] [--path PATH]` | Render one new note and print only its final vault-relative filename. Never replaces an existing note. |
 | `mkdir PATH` | Create a visible directory and missing parents. An existing directory is a success. |
 | `copy SOURCE DESTINATION` | Copy a visible file byte for byte. Never overwrite an existing destination or initialize Markdown metadata. |
 | `write PATH [--replace] [--expected-sha256 SHA]` | Read stdin, apply opt-in [configured creation defaults](configuration.md#note-creation) to new Markdown files, then atomically write and verify bytes. Reject blank input, path escapes, and existing files unless you pass `--replace`. With `--replace`, pass the original digest to reject a stale or missing file. Then [indexes the written note](#index-on-write). |
@@ -110,6 +112,23 @@ obsidian-knowledge reindex --timeout-seconds 300
 return JSON with the same fields as their [MCP counterparts](MCP.md#tools).
 Use `read PATH > OUTPUT` to save an attachment byte for byte. The MCP download
 size cap does not apply to local reads.
+
+## Create a note from a template
+
+Use a name returned by `templates`. For example, with the
+[example catalog](configuration.md#note-templates):
+
+```bash
+obsidian-knowledge templates
+obsidian-knowledge create-from-template daily --date 2028-02-29
+# Journal/Daily/2028-02-29.md
+obsidian-knowledge create-from-template quick-note --title "Travel plans"
+```
+
+The date sets the template clock, not the file creation timestamp. Supply
+`--title` for a title prompt. If a template does not set a filename, provide
+`--title` or `--path`. An explicit path overrides a scripted move. A missing
+`.md` suffix is added. Failures do not print a success path.
 
 ## Inspect and edit files without an index
 

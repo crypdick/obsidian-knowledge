@@ -23,6 +23,8 @@ dependencies = [
     "starlette>=0.47",
     "aiosqlite>=0.20,<1",
     "pydantic-core>=2",
+    "quickjs-ng>=0.18.0.2",
+    "xstatic-moment>=2.8.4.3",
 ]
 
 [project.scripts]
@@ -153,7 +155,7 @@ mypy_path = "hooks"
 
 # memweave and botocore ship without stubs.
 [[tool.mypy.overrides]]
-module = ["botocore.*"]
+module = ["botocore.*", "quickjs", "xstatic.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

@@ -15,6 +15,7 @@ from typing import Any
 from pydantic import TypeAdapter
 
 from lib.vault_index.native_vault import NativeVault, NonemptyText, ResultLimit, visible_vault_path
+from lib.vault_index.templates import create_from_template, list_templates
 from lib.vault_index.vault_files import (
     ExpectedDigest,
     VaultEdit,
@@ -60,6 +61,13 @@ def add_vault_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
     append = command("append", "Append literal UTF-8 from stdin to an existing vault file")
     append.add_argument("path")
     append.add_argument("--inline", action="store_true", help="Do not prepend a newline")
+
+    command("templates", "List available note templates")
+    create = command("create-from-template", "Create a new note and print its final vault path")
+    create.add_argument("template", help="Name from templates")
+    create.add_argument("--title", help="Initial title and answer to the note title prompt")
+    create.add_argument("--date", help="Calendar date in YYYY-MM-DD format (default: today)")
+    create.add_argument("--path", help="Override the destination chosen by the template")
 
     copy = command("copy", "Copy a visible file byte for byte to a new path")
     copy.add_argument("from_path", type=Path)
@@ -224,6 +232,13 @@ def render_numbered(report: dict[str, Any]) -> int:
 
 def run_vault_command(args: argparse.Namespace, vault: Path) -> int:
     match args.cmd:
+        case "templates":
+            report = json.dumps(list_templates(vault))
+        case "create-from-template":
+            from lib.vault_index.mcp_index import refresh_index
+
+            report = create_from_template(vault, args.template, args.title, args.date, args.path)
+            asyncio.run(refresh_index(vault, [report]))
         case "patch" | "append" | "copy":
             report = json.dumps(_file_edit(args, vault))
         case "list":

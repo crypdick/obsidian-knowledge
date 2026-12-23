@@ -168,7 +168,9 @@ def render(args: argparse.Namespace, result: dict[str, Any]) -> int:
         sys.stdout.write(result["stdout"])
         sys.stderr.write(result["stderr"])
         return int(result["exit_code"])
-    if args.cmd == "write":
+    if args.cmd == "create-from-template":
+        sys.stdout.write(result["path"] + "\n")
+    elif args.cmd == "write":
         sys.stdout.write(f"Wrote and verified: {result['path']}\n")
         if result["index"] != "queued":
             sys.stderr.write(f"index: {result['index']}\n")

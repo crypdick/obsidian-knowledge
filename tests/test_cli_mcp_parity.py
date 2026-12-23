@@ -22,6 +22,8 @@ CLI_TO_MCP = {
     "read-text": {"vault_read_text"},
     "rg": {"vault_rg"},
     "stat": {"vault_stat"},
+    "templates": {"vault_templates"},
+    "create-from-template": {"vault_create_from_template"},
     "copy": {"vault_copy"},
     "mkdir": {"vault_mkdir"},
     "garden unresolved": {"vault_garden_unresolved"},
@@ -397,3 +399,16 @@ def test_checked_mutation_parity(tmp_path):
         tmp_path, "vault_copy", from_path="a.md", to_path="folder/copy.md"
     )
     assert target.read_bytes() == path.read_bytes()
+
+
+def test_template_parity(tmp_path):
+    folder = tmp_path / "Templates"
+    folder.mkdir()
+    (folder / "entry.md").write_text("# {{title}} {{date:YYYY-MM-DD}}")
+    assert json.loads(cli(tmp_path, "templates").stdout) == tool(tmp_path, "vault_templates")
+    created = cli(tmp_path, "create-from-template", "entry", "--date", "2028-02-29", "--title", "Local")
+    assert created.stdout == b"Local.md\n"
+    assert (tmp_path / "Local.md").read_text() == "# Local 2028-02-29"
+    result = tool(tmp_path, "vault_create_from_template", template="entry", date="2028-02-29", title="Remote")
+    assert result == {"path": "Remote.md", "index": "queued"}
+    assert (tmp_path / "Remote.md").read_text() == "# Remote 2028-02-29"
