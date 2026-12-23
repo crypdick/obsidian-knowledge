@@ -20,20 +20,20 @@ from types import FrameType
 from typing import Annotated, Any
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 from vault_preferences import load_preferences, preferences_path
 from vault_registry import read_registry, registry_path
 
 from lib.vault_index import mcp_client
 from lib.vault_index.cache_paths import default_cache_dir
-from lib.vault_index.cli_vault import add_vault_commands, run_vault_command
+from lib.vault_index.cli_vault import add_vault_commands, render_listing, run_vault_command
 from lib.vault_index.freshness import read_freshness
 from lib.vault_index.index_generations import active_cache
 from lib.vault_index.models import Hit, IndexBusyError, SearchReport
 from lib.vault_index.registration import existing_vault, register_vault
 from lib.vault_index.search_budget import command_deadline
 from lib.vault_index.search_budget import search_ttl_seconds as search_ttl_seconds
-from lib.vault_index.vault_files import read_vault_file, write_vault_file
+from lib.vault_index.vault_files import ExpectedDigest, read_vault_file, write_vault_file
 
 
 class ReindexProgress:
@@ -497,7 +497,7 @@ def run_papercut(
 
 def run_host_write_command(command: str, repository: str | None, vault: Path | None) -> int | None:
     """Delegate host note mutations without changing their caller's identity."""
-    if command not in {"write", "patch", "append", "papercut", "garden"}:
+    if command not in {"write", "patch", "append", "copy", "mkdir", "papercut", "garden"}:
         return None
     # NOTE: docs/configuration.md, Host writer command: preserve stdin and cwd;
     # never fall back to creating notes as a different identity after failure.
@@ -535,6 +535,7 @@ def run_vault_file_command(
             args.path,
             sys.stdin.buffer.read(),
             replace=args.replace,
+            expected_sha256=args.expected_sha256,
         )
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
@@ -646,6 +647,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Atomically write stdin to a vault-relative file and verify final bytes",
     )
     p_write.add_argument("path", type=Path, help="Path relative to the vault root")
+    p_write.add_argument("--expected-sha256", type=TypeAdapter(ExpectedDigest).validate_python)
     p_write.add_argument("--vault", type=Path, default=None, help="Vault root")
     p_write.add_argument(
         "--replace",
@@ -746,6 +748,8 @@ def build_parser() -> argparse.ArgumentParser:
 def remote_command(args: argparse.Namespace, config: mcp_client.ClientConfig) -> int:
     if args.vault is not None:
         raise ValueError("MCP uses a fixed vault; omit --vault or run with --local")
+    if args.cmd == "list":
+        return render_listing(args, lambda: mcp_client.call(config, args))
     result = mcp_client.call(config, args)
     if args.cmd in {"search", "remember"}:
         report = SearchReport.model_validate(result)
@@ -759,14 +763,18 @@ def main() -> int:
     local = sys.argv[1:2] == ["--local"]
     argv = sys.argv[2:] if local else sys.argv[1:]
     if argv[:1] == ["garden"]:
-        from gardener.cli import remote_args
+        from gardener.cli import NATIVE_READS, remote_args
 
         if not local and (client := mcp_client.client_config()):
             return remote_command(remote_args(argv[1:]), client)
         selection = argparse.ArgumentParser(add_help=False)
         selection.add_argument("--vault", type=Path, default=None)
         selected, _ = selection.parse_known_args(argv[1:])
-        delegated = run_host_write_command("garden", None, selected.vault)
+        delegated = (
+            None
+            if len(argv) > 1 and argv[1] in NATIVE_READS
+            else run_host_write_command("garden", None, selected.vault)
+        )
         if delegated is not None:
             return delegated
         from gardener.cli import main as garden_main

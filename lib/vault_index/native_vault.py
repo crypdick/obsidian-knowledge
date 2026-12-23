@@ -14,7 +14,8 @@ from pydantic import BaseModel, Field, TypeAdapter
 
 from lib.vault_index.obsidian_cli import NativeObsidian
 from lib.vault_index.vault_files import resolve_vault_file
-from lib.vault_index.vault_listing import VISIBLE_EXCLUDED_NAMES, visible_name
+from lib.vault_index.vault_files import visible_vault_path as visible_vault_path
+from lib.vault_index.vault_listing import VISIBLE_EXCLUDED_NAMES
 
 
 class _NativeMatch(BaseModel):
@@ -58,21 +59,6 @@ def run_vault_mutation[T](lock: LockType, operation: Callable[[], T]) -> T:
 def _check_destination(vault: Path, destination: str) -> None:
     if resolve_vault_file(vault, Path(destination)).exists():
         raise FileExistsError(f"destination already exists: {destination}")
-
-
-def visible_vault_path(vault: Path, value: str, *, allow_root: bool = False) -> str:
-    if allow_root and value in {"", "."}:
-        return ""
-    relative = Path(value)
-    if any(not visible_name(part) for part in relative.parts):
-        raise ValueError("path must name a visible vault entry")
-    target = resolve_vault_file(vault, relative)
-    current = vault
-    for part in relative.parts:
-        current /= part
-        if current.is_symlink():
-            raise ValueError("symlink paths are not supported")
-    return target.relative_to(vault).as_posix()
 
 
 def restricted_vault_path(vault: Path, value: str) -> str:

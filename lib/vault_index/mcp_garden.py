@@ -180,21 +180,21 @@ def register_garden_tools(server: FastMCP, vault: Path, file_lock: LockType) -> 
         return await run("frontmatter", "--", *paths)
 
 
-def register_garden_native_tools(server: FastMCP, vault: Path, file_lock: LockType) -> None:
-    """Expose bounded link diagnostics and native organizer actions."""
-    readonly = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
-    repair = ToolAnnotations(destructiveHint=True, openWorldHint=False)
-    native = NativeObsidian(vault)
+class GardenEvidence:
+    """Read the same link diagnostics for local CLI and MCP callers."""
 
-    @server.tool(annotations=readonly)
-    async def vault_garden_unresolved(
+    def __init__(self, native: NativeObsidian):
+        self.native = native
+
+    async def unresolved(
+        self,
         offset: Annotated[int, Field(ge=0)] = 0,
         limit: Annotated[int, Field(ge=1, le=20)] = 20,
         link_contains: str = "",
         snapshot: str = "",
     ) -> dict[str, Any]:
         """Page native unresolved link targets. Restart if the snapshot changes."""
-        raw = await native.run_json("unresolved", "verbose", "format=json")
+        raw = await self.native.run_json("unresolved", "verbose", "format=json")
         if not isinstance(raw, list):
             raise ValueError("unexpected native unresolved link report")
         all_items = sorted(
@@ -209,16 +209,26 @@ def register_garden_native_tools(server: FastMCP, vault: Path, file_lock: LockTy
             "matching_targets": len(matching),
         }
 
-    @server.tool(annotations=readonly)
-    async def vault_garden_orphans() -> dict[str, str]:
+    async def orphans(self) -> dict[str, str]:
         """Return native orphan evidence; filter excluded paths before maintenance."""
-        return {"orphans": await native.run("orphans", "format=json")}
+        return {"orphans": await self.native.run("orphans", "format=json")}
 
-    @server.tool(annotations=readonly)
-    async def vault_garden_backlinks(path: str) -> dict[str, str]:
+    async def backlinks(self, path: str) -> dict[str, str]:
         """Return native backlinks for one unprotected exact vault-relative path."""
-        relative = restricted_vault_path(vault, path)
-        return {"backlinks": await native.run("backlinks", f"path={relative}", "format=json")}
+        relative = restricted_vault_path(self.native.vault_root, path)
+        return {"backlinks": await self.native.run("backlinks", f"path={relative}", "format=json")}
+
+
+def register_garden_native_tools(server: FastMCP, vault: Path, file_lock: LockType) -> None:
+    """Expose bounded link diagnostics and native organizer actions."""
+    readonly = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+    repair = ToolAnnotations(destructiveHint=True, openWorldHint=False)
+    native = NativeObsidian(vault)
+
+    evidence = GardenEvidence(native)
+    server.add_tool(evidence.unresolved, name="vault_garden_unresolved", annotations=readonly)
+    server.add_tool(evidence.orphans, name="vault_garden_orphans", annotations=readonly)
+    server.add_tool(evidence.backlinks, name="vault_garden_backlinks", annotations=readonly)
 
     @server.tool(annotations=repair)
     async def vault_garden_rename(path: str, new_name: str) -> dict[str, str]:

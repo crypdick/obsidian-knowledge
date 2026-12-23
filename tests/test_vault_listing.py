@@ -14,8 +14,20 @@ def test_lists_immediate_entries_in_name_order(tmp_path: Path):
     report = list_vault_files(tmp_path)
     assert report.model_dump() == {
         "entries": [
-            {"path": "image.png", "name": "image.png", "is_directory": False, "size_bytes": 3},
-            {"path": "wiki", "name": "wiki", "is_directory": True, "size_bytes": None},
+            {
+                "path": "image.png",
+                "name": "image.png",
+                "is_directory": False,
+                "size_bytes": 3,
+                "mtime_ms": (tmp_path / "image.png").stat().st_mtime_ns // 1_000_000,
+            },
+            {
+                "path": "wiki",
+                "name": "wiki",
+                "is_directory": True,
+                "size_bytes": None,
+                "mtime_ms": (tmp_path / "wiki").stat().st_mtime_ns // 1_000_000,
+            },
         ],
         "next_offset": None,
     }

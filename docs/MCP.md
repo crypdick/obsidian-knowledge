@@ -57,6 +57,37 @@ binary files as embedded resources.
   `owner/repo` log or the global log. Remote callers have no working directory
   on the server; the log records the bound vault as the working directory.
 - `vault_read(path)` returns UTF-8 file content.
+- `vault_read_text(paths, start_line=None, end_line=None, tail=None)` reads visible
+  UTF-8 files in argument order. Pass 1–20 paths. Use an inclusive one-based
+  line range or the last `tail` lines (1–1000), not both. Each entry returns
+  `path`, `text`, the actual `start_line` (null when empty), `next_line`
+  (null when no more lines follow), `truncated` (prefix or suffix omitted)
+  and `error`. LF and CRLF are preserved. Resume at `next_line`. Windows
+  contain at most 1000 lines and 128 KiB per path. A single longer line or
+  scanning past 16 MiB reports a per-path error. Missing, binary or invalid
+  files don't discard other results.
+- `vault_stat(paths, sha256=False)` reports 1–20 visible paths in order with
+  `kind` (file, directory, missing or error), `size_bytes`, `mtime_ms`, optional
+  whole-file `sha256` and per-entry `error`. Use the full digest for guarded edits.
+- `vault_rg(pattern, paths=None, fixed_strings=False, ignore_case=False, include=None,
+  exclude=None, context=0, files_with_matches=False, count=False, max_results=100,
+  max_per_file=100)` scans visible UTF-8 text directly. It uses Rust regex
+  (no lookaround or backreferences), not a shell, Obsidian or the index.
+  Search up to 100 files or directory roots, defaulting to the vault. Patterns
+  take 1–4096 characters. Globs follow `vault_list` relative to each root or
+  the basename for an explicit file. Duplicate files count once. `matches`
+  contain `path`, one-based `line`, `text`, `before` and `after` (0–10 lines
+  each). Choose `files_with_matches` for `files` or `count` for per-file
+  `counts` of matching lines. Both numeric result limits take 1–500. The
+  total limit counts files in these two modes and lines otherwise. Binary
+  and invalid UTF-8 files are skipped. Check `truncated` and
+  `skipped_large_files`: results can be incomplete due to count limits,
+  files over 6 MiB, the 1 MiB response budget or the search deadline.
+- `vault_mkdir(path)` ensures a visible directory exists, including parents.
+- `vault_copy(from_path, to_path)` copies a visible regular file, including
+  empty and binary files, without applying creation defaults or rewriting
+  links. Creates parents, rejects an existing destination, verifies bytes
+  and notifies the index worker.
 - `vault_append(path, content, inline=False)` atomically appends literal UTF-8
   content to an existing file without a running app. Adds one leading newline
   unless `inline=True`; backslash escapes remain literal. Empty content is
@@ -69,13 +100,14 @@ binary files as embedded resources.
   metadata. Files above 6 MiB are rejected before encoding; the file reader
   reads at most the limit plus one byte. Empty files are supported. Unknown
   MIME types use `application/octet-stream`.
-- `vault_write(path, content, replace=False, encoding="utf-8")` atomically writes
+- `vault_write(path, content, replace=False, encoding="utf-8", expected_sha256=None)` atomically writes
   content and verifies final bytes. Pass `encoding="base64"` and standard
   base64 content to write exact binary bytes. The result includes the
   vault-relative path, success status, and `index` result
   (see [indexing after writes](#indexing-after-writes)).
   Blank content and existing files are rejected unless `replace=True` permits
-  overwriting. Parent directories are created as needed. New Markdown notes
+  overwriting. A lowercase `expected_sha256` requires `replace=True` and a
+  matching existing file. Parent directories are created as needed. New Markdown notes
   apply the declarative [configured creation defaults](configuration.md#note-creation)
   before writing; replacements never rerun them. No running app is required.
   Replacements preserve the existing UID, GID and permission bits on the
@@ -84,23 +116,29 @@ binary files as embedded resources.
   identity and the destination directory's group inheritance; shared-vault
   operators must configure those permissions rather than relying on a package
   default group. This does not copy extended ACLs or other extended attributes.
-- `vault_patch(path, old_str, new_str, expected_sha256=None)` replaces exactly
-  one occurrence of `old_str` in a UTF-8 file, including frontmatter. Empty,
+- `vault_patch(path, old_str=None, new_str=None, expected_sha256=None, edits=None)`
+  replaces exactly one occurrence of `old_str` in a UTF-8 file, including
+  frontmatter. Instead of `old_str` and `new_str`, pass `edits`, a nonempty
+  list of objects with these two fields. All matches must be unique and
+  disjoint in the original text. Validation precedes a single publication. Empty,
   missing, and ambiguous matches (including overlaps) are rejected. Untouched
   bytes, line endings, and file permissions are preserved. An optional lowercase
   SHA-256 of the original file rejects stale edits. The original bytes are
   checked again immediately before replacement; blank output is rejected.
   Returns the path, status, and `index` result like `vault_write`.
-- `vault_list(path="", recursive=False, depth=3, pattern=None, limit=100,
-  offset=0)` returns `entries` and `next_offset`. Entries contain vault-relative
-  `path`, `name`, `is_directory`, and `size_bytes` (null for directories).
+- `vault_list(path="", recursive=False, depth=3, pattern=None, entry_type=None,
+  include=None, exclude=None, limit=100, offset=0)` returns `entries` and `next_offset`. Entries contain vault-relative
+  `path`, `name`, `is_directory`, `mtime_ms`, and `size_bytes` (null for directories).
   Nonrecursive listings return immediate children; recursive depth counts those
   children as level one and must be between 1 and 10. Pages contain at most
   `limit` matching entries (1–500). Pass `next_offset` as the next request's
   `offset`; null means the last page. Ordering is sorted depth-first. Vault
   changes between calls can shift pages. Optional case-sensitive `fnmatch`
   patterns match paths relative to the requested directory; `*` also matches
-  `/`. Filtering does not prune directories. Hidden paths, `node_modules`,
+  `/`. Set `entry_type` to `file` or `directory`. If supplied, at least one
+  `include` glob must match in addition to any `pattern`, and any `exclude`
+  match wins. Each glob list accepts up to 100 patterns of up to 4096
+  characters. Filtering does not prune directories. Hidden paths, `node_modules`,
   `venv`, `__pycache__`, `_sources`, sync-conflict paths, and symlinks are excluded; directly requesting
   an excluded directory is rejected. Files of all formats can be listed.
 - `vault_search_status()` returns `index_exists`, `indexed_files`,
@@ -119,8 +157,8 @@ safeguards. Agent lifecycle hooks do not run on MCP calls. Gardener tools
 apply the same managed-zone policy as their CLI counterparts.
 The additional app tools below use the official Obsidian CLI.
 
-Writes, patches, and appends serialize within one server, including when a client cancels
-while its write thread is still running. Patch and append baseline checks detect edits
+Writes, patches, appends, copies and directory creation serialize within one server, including when a client cancels
+while its write thread is still running. Guarded write, patch and append baseline checks detect edits
 before replacement but cannot guarantee atomic comparison and replacement
 against external editors or sync processes.
 
@@ -134,7 +172,7 @@ combined. Expired requests leave the queue without launching a subprocess.
 
 ### Indexing after writes
 
-`vault_write`, `vault_patch`, `vault_append`, `vault_delete`, and `vault_move`
+`vault_write`, `vault_patch`, `vault_append`, `vault_copy`, `vault_delete`, and `vault_move`
 return `index="queued"` after notifying the worker. Notification failure returns
 `deferred to next scan: REASON` without failing the completed mutation. Renames
 queue both paths; deletion removes old entries after processing. Watchers and
@@ -212,7 +250,7 @@ filesystem writer's guarantees.
 
 ## Gardener tools
 
-These tools use the same [vault maintenance](CLI.md#vault-maintenance) code and
+The fixed maintenance commands below use the same [vault maintenance](CLI.md#vault-maintenance) code and
 policy as `obsidian-knowledge garden`. Each returns `exit_code`, `stdout`,
 and `stderr`; inspect the exit code for operation failures or review findings.
 Preview is the default. Set `apply=True` to publish supported repairs.
