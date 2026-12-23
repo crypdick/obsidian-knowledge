@@ -27,7 +27,10 @@ import LiteLLM.
 `note_creation.py` reads the opt-in declarative creation defaults from a configured template
 and adds missing creation metadata before a new note's atomic write, without
 running Templater or changing existing notes.
-`vault_listing.py` provides bounded directory discovery. `mcp_index.py` supplies
+`vault_listing.py` provides visible traversal and bounded directory discovery.
+`vault_rg.py` scans live files using Pydantic Core's Rust regex engine.
+`vault_inspect.py` handles bounded text windows and metadata. The
+`mcp_inspect.py` adapter exposes those read-only filesystem operations. `mcp_index.py` supplies
 persisted index status and write notifications to both adapters. `freshness.py`
 reads the watcher lock, successful scan timestamp and queue without triggering
 maintenance. `mcp_client.py` maps parsed CLI arguments to named tools on one

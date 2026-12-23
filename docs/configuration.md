@@ -42,7 +42,7 @@ desktop apps, MCP services and host CLI creation. Shared groups grant access but
 do not make new files share an owner. Atomic replacement preserves the existing
 UID/GID and fails safely when the writer cannot retain them.
 
-To route host CLI `write`, `patch`, `append`, `papercut`, and `garden` calls
+To route host CLI `write`, `patch`, `append`, `copy`, `mkdir`, `papercut`, and `garden` calls
 through the same identity, set an argument-vector prefix in the host-local `vaults.yaml`:
 
 ```yaml
@@ -60,7 +60,9 @@ vault selection is forwarded as an explicit absolute `--vault`, so the target
 cannot select a different registry default. Failures never fall back to local
 writes. File reads, retrieval and lifecycle hooks stay local.
 Arguments after `--` remain literal during delegation.
-Gardener commands use the writer identity for both audits and applied repairs.
+Allow the delegated subcommands in the writer wrapper. Gardener audits and
+applied repairs use the writer identity. The app-backed `garden unresolved`,
+`garden orphans` and `garden backlinks` reads run as the caller.
 Before delegating a papercut it captures the caller's repository scope, so the
 writer need not read the caller's private Git metadata. The internal
 `papercut --repository owner/repo` argument carries that scope; an empty value

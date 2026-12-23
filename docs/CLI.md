@@ -1,7 +1,6 @@
 # CLI reference
 
-Most commands work without Obsidian running. Only
-[app-backed commands](#app-backed-commands) require the app. Start with the
+Most commands work without Obsidian running. The [app-backed commands](#app-backed-commands) and native [link diagnostics](#vault-maintenance) require the app. Start with the
 [installation instructions](index.md#installation).
 
 ## First run
@@ -53,6 +52,9 @@ before retrying. Remove `client.yaml` to return to local defaults.
   papercuts and gardener commands use the corresponding MCP tools.
   Remote `read` uses checksum-verified `download_file` (6 MiB limit).
   Remote `reindex` queues `vault_search_update`; it never waits for indexing.
+  For guarded writes, multi-edit patches and new listing filters, the client
+  checks discovery before calling so an older server cannot ignore those
+  arguments. Upgrade the server before using these features.
 - Setup, preference initialization, rule installation, hooks and `index-worker`
   are host operations. The MCP server always runs its query subprocesses locally.
 
@@ -65,8 +67,13 @@ Use these commands to configure, search, and maintain the vault:
 | `setup --vault PATH` | Register and index; install the Claude plugin unless skipped. Installs global guards unless `--skip-guards`. |
 | `init-vault-index` | Create the shared `config.yaml` preferences and its parent directory, or append search defaults to an existing mapping. An existing `vault_index` section is left unchanged. |
 | `read PATH` | Write the file's exact bytes to stdout. `PATH` must be vault-relative. |
-| `write PATH [--replace]` | Read stdin, apply opt-in [configured creation defaults](configuration.md#note-creation) to new Markdown files, then atomically write and verify bytes. Reject blank input, path escapes, and existing files unless you pass `--replace`. Then [indexes the written note](#index-on-write). |
-| `patch PATH OLD NEW [--expected-sha256 SHA]` | Replace exactly one literal text match and preserve other bytes. The optional SHA-256 rejects stale edits. |
+| `read-text PATH... [--lines START:END]` | Read UTF-8 windows with continuation and per-path errors. Use `--tail N` instead of a line range for the end of each file. |
+| `stat PATH... [--sha256]` | Inspect exact paths, including missing entries, file size, modification time and optional full-file digest. |
+| `rg PATTERN [PATH...]` | Match visible text files directly, including JSON and CSV. Neither the search index nor Obsidian is needed. |
+| `mkdir PATH` | Create a visible directory and missing parents. An existing directory is a success. |
+| `copy SOURCE DESTINATION` | Copy a visible file byte for byte. Never overwrite an existing destination or initialize Markdown metadata. |
+| `write PATH [--replace] [--expected-sha256 SHA]` | Read stdin, apply opt-in [configured creation defaults](configuration.md#note-creation) to new Markdown files, then atomically write and verify bytes. Reject blank input, path escapes, and existing files unless you pass `--replace`. With `--replace`, pass the original digest to reject a stale or missing file. Then [indexes the written note](#index-on-write). |
+| `patch PATH OLD NEW [--expected-sha256 SHA]` | Replace exactly one literal text match and preserve other bytes. Use `--edits-json JSON` instead of `OLD NEW` for multiple changes against the same original. The optional SHA-256 rejects stale edits. |
 | `append PATH [--inline]` | Append literal UTF-8 from stdin to an existing visible file. Adds a leading newline unless you pass `--inline`. |
 | `list [PATH] [--recursive] [--depth N] [--pattern GLOB] [--limit N] [--offset N]` | List visible files and folders in a bounded page; defaults to the vault root. |
 | `search-status` | Report readiness and [freshness](#index-freshness) without scanning notes or probing embeddings. |
@@ -103,6 +110,41 @@ obsidian-knowledge reindex --timeout-seconds 300
 return JSON with the same fields as their [MCP counterparts](MCP.md#tools).
 Use `read PATH > OUTPUT` to save an attachment byte for byte. The MCP download
 size cap does not apply to local reads.
+
+## Inspect and edit files without an index
+
+Choose `search` for ranked recall, `grep` for a live literal search through the app,
+or `rg` for regex over visible files. These examples work in both local and
+MCP client mode:
+
+```bash
+obsidian-knowledge list wiki --recursive --type file --include '*.md' --exclude 'archive/*' --all-pages --paths-only
+obsidian-knowledge rg -i -g '*.md' -C 2 'orchid|greenhouse' wiki
+obsidian-knowledge read-text wiki/a.md wiki/b.md --lines 10:40 --number
+obsidian-knowledge read-text wiki/a.md --tail 20
+obsidian-knowledge stat wiki/a.md --sha256
+obsidian-knowledge patch wiki/a.md --edits-json '[{"old_str":"alpha","new_str":"one"},{"old_str":"beta","new_str":"two"}]'
+```
+
+- `list` accepts `--type file` or `--type directory`. `--all-pages` prints one
+  JSON object per page. `--paths-only` prints newline-separated paths;
+  `--null` prints NUL-terminated paths for scripts. Without `--all-pages`,
+  path output covers the requested page only. Both `list` and `rg` accept
+  repeatable `--include` and `--exclude` globs.
+- `rg` returns JSON with one-based line numbers. Use `-F` for literal text,
+  `-i` to ignore case, `-g` for an include glob, `-C N` for context, `-l`
+  for matching paths, or `-c` to count matching lines per file. Bound results
+  with `--max-results` and `--max-per-file` (`-m`). Check `truncated` before
+  treating results as complete. This is not a pass-through to a shell command.
+- `read-text` and `stat` return JSON entries in argument order. Check each
+  entry for errors. Ranges are one-based and inclusive. Resume with
+  `--lines START:` using `next_line`. `--number` prints `path:line:text` instead
+  of JSON and exits 1 if any file failed. Use `read` for exact bytes.
+- Before changing a file, use the digest from `stat --sha256` with
+  `write --replace --expected-sha256 SHA` or `patch --expected-sha256 SHA`.
+  Never compute a file digest from just a line range.
+
+See [MCP file contracts](MCP.md#tools) for visibility, paging, scan and byte limits.
 
 ## App-backed commands
 
@@ -456,6 +498,9 @@ operations, or `obsidian-knowledge garden OPERATION --help` for their arguments.
 | Operation | Behavior |
 | --- | --- |
 | `audit [--index-coverage]` | Report structure, filename, stacked-frontmatter, and convention findings. Structural checks use configured managed zones; filename checks cover visible vault files and folders; content checks cover visible vault Markdown. Findings do not change files or cause a nonzero exit. |
+| `unresolved [--offset N --snapshot ID] [--limit N] [--link-contains TEXT]` | Fetch a page of unresolved targets from Obsidian. Pass the returned snapshot with the next offset; restart on change. |
+| `orphans` | Get native orphan evidence from Obsidian. |
+| `backlinks PATH` | Get backlinks to one unprotected file from Obsidian. |
 | `links [--format tsv\|json] [--include-stubs] [--apply]` | Read unresolved-link JSON from stdin. Filter intentional stubs and unmanaged sources; classify recoveries. Apply only unique recoveries; report ambiguous and fuzzy candidates for review. |
 | `index PATH [--apply]` | Read reviewed JSON entries from stdin and render an index section. Preserve unrelated sections and prose; require a vault-relative `index.md` path. |
 | `questions [--report] [--timestamp ISO_TIME] [--apply]` | Scan managed Markdown for question callouts. Default output is TSV; `--report` previews the standard Markdown report. `--apply` writes `Utility/obsidian-knowledge/reports/open-questions.md`. |

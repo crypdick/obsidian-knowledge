@@ -157,3 +157,88 @@ def test_invalid_replies(client, monkeypatch, capsys):
     assert "deferred" in capsys.readouterr().err
     reply.structuredContent = {"mode": "hybrid", "degraded_reason": None, "hits": []}
     assert client("search", "q") == 0
+
+
+def test_remote_inspection_and_guarded_writes(client, tmp_path, capsys):
+    root = tmp_path / "remote"
+    assert client("mkdir", "a") == 0
+    assert (root / "a").is_dir()
+    assert client("write", "a/1.md", stdin=b"old x\n") == 0
+    assert client("copy", "a/1.md", "a/2.md") == 0
+    assert (root / "a/2.md").read_bytes() == b"old x\n"
+    capsys.readouterr()
+    assert (
+        client(
+            "list", "a", "--all-pages", "--paths-only", "--type", "file", "--limit", "1", "--include", "*.md"
+        )
+        == 0
+    )
+    assert capsys.readouterr().out == "a/1.md\na/2.md\n"
+    assert client("read-text", "a/1.md", "--tail", "1", "--number") == 0
+    assert capsys.readouterr().out == "a/1.md:1:old x\n"
+    assert client("read-text", "a/1.md", "--lines", "1:") == 0
+    assert json.loads(capsys.readouterr().out)["entries"][0]["text"] == "old x\n"
+    assert client("rg", "-il", "old") == 0
+    assert json.loads(capsys.readouterr().out)["files"] == ["a/1.md", "a/2.md"]
+    assert client("stat", "a/1.md", "--sha256") == 0
+    digest = json.loads(capsys.readouterr().out)["entries"][0]["sha256"]
+    assert client("write", "a/1.md", "--replace", "--expected-sha256", digest, stdin=b"first second") == 0
+    with pytest.raises(ValueError, match="vault_write"):
+        client("write", "a/1.md", "--replace", "--expected-sha256", digest, stdin=b"stale")
+    edits = [{"old_str": "first", "new_str": "1"}, {"old_str": "second", "new_str": "2"}]
+    assert client("patch", "a/1.md", "--edits-json", json.dumps(edits)) == 0
+    assert (root / "a/1.md").read_bytes() == b"1 2"
+
+
+def test_old_server_cannot_silently_ignore_stale_write_guard(client, monkeypatch, tmp_path):
+    note = tmp_path / "remote/note"
+    note.write_text("existing")
+
+    async def legacy_catalog(self, **kwargs):
+        return SimpleNamespace(
+            tools=[
+                SimpleNamespace(
+                    name="vault_write",
+                    inputSchema={"properties": {"path": {}, "content": {}, "replace": {}, "encoding": {}}},
+                )
+            ]
+        )
+
+    monkeypatch.setattr(ClientSession, "list_tools", legacy_catalog)
+    with pytest.raises(ValueError, match="vault_write"):
+        client("write", "note", "--replace", "--expected-sha256", "0" * 64, stdin=b"guarded")
+    assert note.read_text() == "existing"
+    assert client("write", "note", "--replace", stdin=b"ordinary") == 0
+    assert note.read_text() == "ordinary"
+
+
+def test_bad_listing_offset_cannot_loop(client, monkeypatch):
+    async def invoke(config, tool, params, seconds):
+        assert params == {"path": ".", "recursive": False, "depth": 3, "offset": 0, "limit": 100}
+        return {"entries": [], "next_offset": 0}
+
+    monkeypatch.setattr(mcp_client, "invoke", invoke)
+    with pytest.raises(ValueError, match="continuation"):
+        client("list", "--all-pages")
+
+
+def test_native_garden_reads(client, monkeypatch, tmp_path, capsys):
+    from lib.vault_index.obsidian_cli import NativeObsidian
+
+    async def run(self, command, *args):
+        if command == "unresolved":
+            return '[{"link":"Foo","count":1,"sources":"notes.md"}]'
+        return "fixture"
+
+    monkeypatch.setattr(NativeObsidian, "run", run)
+    for command, flags in [
+        ("unresolved", ["--link-contains", "Foo", "--limit", "1"]),
+        ("backlinks", ["note.md"]),
+        ("orphans", []),
+    ]:
+        assert client("--local", "garden", command, "--vault", str(tmp_path / "remote"), *flags) == 0
+        expected = json.loads(capsys.readouterr().out)
+        assert client("garden", command, *flags) == 0
+        assert json.loads(capsys.readouterr().out) == expected
+    with pytest.raises(SystemExit):
+        client("garden", "unresolved", "--offset", "-1")

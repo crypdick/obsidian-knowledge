@@ -22,6 +22,7 @@ dependencies = [
     "uvicorn>=0.35",
     "starlette>=0.47",
     "aiosqlite>=0.20,<1",
+    "pydantic-core>=2",
 ]
 
 [project.scripts]

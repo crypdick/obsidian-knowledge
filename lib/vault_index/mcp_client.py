@@ -59,7 +59,19 @@ def tool_request(args: argparse.Namespace) -> tuple[str, dict[str, Any]]:
     params = {
         key: str(value) if isinstance(value, Path) else value
         for key, value in vars(args).items()
-        if key not in {"cmd", "vault", "vault_operation", "json", "no_host_paths", "timeout_seconds"}
+        if key
+        not in {
+            "cmd",
+            "vault",
+            "vault_operation",
+            "json",
+            "no_host_paths",
+            "timeout_seconds",
+            "all_pages",
+            "paths_only",
+            "null",
+            "number",
+        }
         and value is not None
     }
     if cmd in {"search", "remember"}:
@@ -70,6 +82,8 @@ def tool_request(args: argparse.Namespace) -> tuple[str, dict[str, Any]]:
         return "download_file", params
     elif cmd == "write":
         params.update(encoding="base64", content=base64.b64encode(sys.stdin.buffer.read()).decode())
+    elif cmd == "patch" and args.edits is not None:
+        params["edits"] = [edit.model_dump() for edit in args.edits]
     elif cmd == "append":
         params["content"] = sys.stdin.buffer.read().decode("utf-8")
     elif cmd == "papercut":
@@ -93,6 +107,20 @@ async def invoke(config: ClientConfig, tool: str, params: dict[str, Any], second
             ClientSession(read, write) as session,
         ):
             await session.initialize()
+            # Older servers may ignore unknown arguments, including stale-write guards.
+            extensions = {
+                "vault_write": {"expected_sha256"},
+                "vault_patch": {"edits"},
+                "vault_list": {"entry_type", "include", "exclude"},
+            }.get(tool, set()).intersection(params)
+            if extensions:
+                available = await session.list_tools()
+                properties: dict[str, Any] = next(
+                    (item.inputSchema.get("properties", {}) for item in available.tools if item.name == tool),
+                    {},
+                )
+                if not extensions.issubset(properties):
+                    raise ValueError(f"MCP {tool} does not advertise requested parameters; upgrade server")
             reply = await session.call_tool(tool, params)
     except (ExceptionGroup, httpx.HTTPError, TimeoutError) as exc:
         raise ValueError(
@@ -132,7 +160,11 @@ def render(args: argparse.Namespace, result: dict[str, Any]) -> int:
     if args.cmd == "doctor":
         sys.stdout.write(result["report"] + "\n")
         return 0 if result["passed"] else 2
-    if args.cmd.startswith("garden_"):
+    if args.cmd == "read-text" and args.number:
+        from lib.vault_index.cli_vault import render_numbered
+
+        return render_numbered(result)
+    if args.cmd.startswith("garden_") and "exit_code" in result:
         sys.stdout.write(result["stdout"])
         sys.stderr.write(result["stderr"])
         return int(result["exit_code"])

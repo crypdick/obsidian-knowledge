@@ -40,12 +40,20 @@ from lib.vault_index.mcp_index import (
     refresh_index,
     run_index_command,
 )
+from lib.vault_index.mcp_inspect import register_inspection_tools
 from lib.vault_index.mcp_native import register_native_tools
 from lib.vault_index.models import ManagedSearchHit, ManagedSearchReport, SearchReport
 from lib.vault_index.native_vault import restricted_vault_path, run_vault_mutation
 from lib.vault_index.search_budget import search_ttl_seconds
-from lib.vault_index.vault_files import ExpectedDigest, patch_vault_file, read_vault_file, write_vault_file
-from lib.vault_index.vault_listing import ListingReport, list_vault_files
+from lib.vault_index.vault_files import (
+    ExpectedDigest,
+    VaultEdit,
+    copy_vault_file,
+    make_vault_directory,
+    patch_vault_file,
+    read_vault_file,
+    write_vault_file,
+)
 
 # NOTE: docs/MCP.md documents this raw-byte ceiling and client handoff limits.
 MAX_DOWNLOAD_BYTES = 6 * 1024 * 1024
@@ -248,14 +256,20 @@ def create_server(
         return content.decode("utf-8")
 
     async def vault_write(
-        path: str, content: str, replace: bool = False, encoding: Literal["utf-8", "base64"] = "utf-8"
+        path: str,
+        content: str,
+        replace: bool = False,
+        encoding: Literal["utf-8", "base64"] = "utf-8",
+        expected_sha256: ExpectedDigest | None = None,
     ) -> dict[str, str]:
         """Write UTF-8 text or base64-encoded bytes atomically; existing files require replace=true."""
         data = base64.b64decode(content, validate=True) if encoding == "base64" else content.encode("utf-8")
         target = await asyncio.to_thread(
             run_vault_mutation,
             file_lock,
-            partial(write_vault_file, vault, Path(path), data, replace=replace),
+            partial(
+                write_vault_file, vault, Path(path), data, replace=replace, expected_sha256=expected_sha256
+            ),
         )
         return {
             "path": target.relative_to(vault).as_posix(),
@@ -269,15 +283,24 @@ def create_server(
     @server.tool(annotations=ToolAnnotations(destructiveHint=True, openWorldHint=False))
     async def vault_patch(
         path: str,
-        old_str: Annotated[str, Field(min_length=1)],
-        new_str: str,
+        old_str: Annotated[str, Field(min_length=1)] | None = None,
+        new_str: str | None = None,
         expected_sha256: ExpectedDigest | None = None,
+        edits: list[VaultEdit] | None = None,
     ) -> dict[str, str]:
-        """Replace exactly one text match, preserving other bytes; optionally require the original SHA-256."""
+        """Replace unique literal matches in one write. Use old_str and new_str OR a list of edits."""
         target = await asyncio.to_thread(
             run_vault_mutation,
             file_lock,
-            partial(patch_vault_file, vault, Path(path), old_str, new_str, expected_sha256=expected_sha256),
+            partial(
+                patch_vault_file,
+                vault,
+                Path(path),
+                old_str,
+                new_str,
+                expected_sha256=expected_sha256,
+                edits=edits,
+            ),
         )
         return {
             "path": target.relative_to(vault).as_posix(),
@@ -301,26 +324,28 @@ def create_server(
         ManagedWritePolicy.model_validate(preferences.root).check(target)
         return await vault_write(relative, content, replace)
 
-    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
-    async def vault_list(
-        path: str = "",
-        recursive: bool = False,
-        depth: Annotated[int, Field(ge=1, le=10)] = 3,
-        pattern: str | None = None,
-        limit: Annotated[int, Field(ge=1, le=500)] = 100,
-        offset: Annotated[int, Field(ge=0)] = 0,
-    ) -> ListingReport:
-        """List visible vault entries in sorted depth-first order; offset pages through matching entries."""
-        return await asyncio.to_thread(
-            list_vault_files,
-            vault,
-            Path(path),
-            recursive=recursive,
-            depth=depth,
-            pattern=pattern,
-            limit=limit,
-            offset=offset,
+    @server.tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=False))
+    async def vault_copy(from_path: str, to_path: str) -> dict[str, str]:
+        """Copy exact bytes between visible paths, never overwriting the destination."""
+        target = await asyncio.to_thread(
+            run_vault_mutation, file_lock, partial(copy_vault_file, vault, Path(from_path), Path(to_path))
         )
+        relative = target.relative_to(vault).as_posix()
+        return {
+            "path": relative,
+            "status": "copied and verified",
+            "index": await refresh_index(vault, [relative]),
+        }
+
+    @server.tool(annotations=ToolAnnotations(destructiveHint=False, idempotentHint=True, openWorldHint=False))
+    async def vault_mkdir(path: str) -> dict[str, str]:
+        """Ensure a visible directory and its parents exist."""
+        target = await asyncio.to_thread(
+            run_vault_mutation, file_lock, partial(make_vault_directory, vault, Path(path))
+        )
+        return {"path": target.relative_to(vault).as_posix(), "status": "directory ready"}
+
+    register_inspection_tools(server, vault)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False))
     async def download_file(path: str) -> Annotated[CallToolResult, DownloadMetadata]:

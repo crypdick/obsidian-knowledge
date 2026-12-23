@@ -465,7 +465,9 @@ def test_vault_file_commands_read_write_and_errors(tmp_path, monkeypatch, capsys
 
     monkeypatch.setattr(cli.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(b"new")))
     monkeypatch.setattr(cli, "write_vault_file", lambda *_args, **_kwargs: tmp_path / "note.md")
-    write_args = Namespace(cmd="write", vault=tmp_path, path=Path("note.md"), replace=True)
+    write_args = Namespace(
+        cmd="write", vault=tmp_path, path=Path("note.md"), replace=True, expected_sha256=None
+    )
     assert cli.run_vault_file_command(write_args, ArgumentParser()) == 0
     assert "Wrote and verified" in capsys.readouterr().out
 

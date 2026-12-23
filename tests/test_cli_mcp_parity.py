@@ -19,6 +19,14 @@ from lib.vault_index.mcp_server import create_server
 # foreground mode is host-only; both adapters support all queue selections.
 CLI_TO_MCP = {
     "read": {"vault_read", "download_file"},
+    "read-text": {"vault_read_text"},
+    "rg": {"vault_rg"},
+    "stat": {"vault_stat"},
+    "copy": {"vault_copy"},
+    "mkdir": {"vault_mkdir"},
+    "garden unresolved": {"vault_garden_unresolved"},
+    "garden orphans": {"vault_garden_orphans"},
+    "garden backlinks": {"vault_garden_backlinks"},
     "write": {"vault_write"},
     "patch": {"vault_patch"},
     "append": {"vault_append"},
@@ -55,9 +63,6 @@ SCOPED_TOOLS = {
     "vault_managed_read",
     "vault_managed_search",
     "vault_managed_write",
-    "vault_garden_unresolved",
-    "vault_garden_orphans",
-    "vault_garden_backlinks",
     "vault_garden_rename",
     "vault_garden_move",
 }
@@ -319,3 +324,76 @@ def test_remote_garden_index_only_writes_on_apply(tmp_path):
     assert not note.exists()
     assert tool(tmp_path, "vault_garden_index", **request, apply=True)["exit_code"] == 0
     assert note.read_text() == preview["stdout"]
+
+
+def test_inspection_parity(tmp_path):
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "notes/a.md").write_bytes(b"a\r\nOrchid\r\nend")
+    (tmp_path / "notes/b.md").write_text("two")
+    (tmp_path / "notes/c.json").write_text('{"data":true}')
+    paths = ["notes/a.md", "missing"]
+    assert json.loads(cli(tmp_path, "stat", *paths, "--sha256").stdout) == tool(
+        tmp_path, "vault_stat", paths=paths, sha256=True
+    )
+    assert json.loads(cli(tmp_path, "read-text", *paths, "--lines", "2:3").stdout) == tool(
+        tmp_path, "vault_read_text", paths=paths, start_line=2, end_line=3
+    )
+    assert cli(tmp_path, "read-text", *paths, "--lines", "1-3", check=False).returncode == 2
+    numbered = cli(tmp_path, "read-text", *paths, "--lines", "2:2", "-n", check=False)
+    assert numbered.returncode == 1 and numbered.stdout == b"notes/a.md:2:Orchid\n"
+    assert b"more text at line 3" in numbered.stderr and b"missing" in numbered.stderr
+    assert cli(tmp_path, "read-text", "notes/a.md", "--lines", "3:", "-n").stdout == b"notes/a.md:3:end\n"
+    matches = json.loads(cli(tmp_path, "rg", "-i", "-C", "1", "-g", "*.md", "orch(id|ard)", "notes").stdout)
+    assert matches == tool(
+        tmp_path,
+        "vault_rg",
+        pattern="orch(id|ard)",
+        paths=["notes"],
+        ignore_case=True,
+        context=1,
+        include=["*.md"],
+    )
+    assert matches["matches"] == [
+        {"path": "notes/a.md", "line": 2, "text": "Orchid", "before": ["a"], "after": ["end"]}
+    ]
+    listing = cli(tmp_path, "list", "notes", "--type", "file", "--include", "*.md", "--exclude", "b.*")
+    assert json.loads(listing.stdout) == tool(
+        tmp_path, "vault_list", path="notes", entry_type="file", include=["*.md"], exclude=["b.*"]
+    )
+    assert (
+        cli(tmp_path, "list", "notes", "--limit", "1", "--all-pages", "--null").stdout
+        == b"notes/a.md\0notes/b.md\0notes/c.json\0"
+    )
+
+
+def test_checked_mutation_parity(tmp_path):
+    original = b"one and two"
+    digest = hashlib.sha256(original).hexdigest()
+    path = tmp_path / "a.md"
+    path.write_bytes(original)
+    change = [{"old_str": "one", "new_str": "two"}, {"old_str": "two", "new_str": "three"}]
+    local = cli(tmp_path, "patch", path.name, "--edits-json", json.dumps(change), "--expected-sha256", digest)
+    assert path.read_bytes() == b"two and three"
+    path.write_bytes(original)
+    assert json.loads(local.stdout) == tool(
+        tmp_path, "vault_patch", path="a.md", edits=change, expected_sha256=digest
+    )
+    assert path.read_bytes() == b"two and three"
+    with pytest.raises(ToolError):
+        tool(tmp_path, "vault_write", path="a.md", content="bad", replace=True, expected_sha256=digest)
+    assert (
+        cli(
+            tmp_path, "write", "a.md", "--replace", "--expected-sha256", digest, data=b"bad", check=False
+        ).returncode
+        == 2
+    )
+    assert path.read_bytes() == b"two and three"
+    assert json.loads(cli(tmp_path, "mkdir", "folder").stdout) == tool(tmp_path, "vault_mkdir", path="folder")
+    copied = cli(tmp_path, "copy", "a.md", "folder/copy.md")
+    target = tmp_path / "folder/copy.md"
+    assert target.read_bytes() == path.read_bytes()
+    target.unlink()
+    assert json.loads(copied.stdout) == tool(
+        tmp_path, "vault_copy", from_path="a.md", to_path="folder/copy.md"
+    )
+    assert target.read_bytes() == path.read_bytes()
