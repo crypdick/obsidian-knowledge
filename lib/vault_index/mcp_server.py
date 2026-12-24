@@ -263,13 +263,22 @@ def create_server(
         encoding: Literal["utf-8", "base64"] = "utf-8",
         expected_sha256: ExpectedDigest | None = None,
     ) -> dict[str, str]:
-        """Write UTF-8 text or base64-encoded bytes atomically; existing files require replace=true."""
+        """Write UTF-8 text or base64-encoded bytes atomically; existing files require replace=true.
+
+        Pass content="" to create a blank UTF-8 Markdown note with replace=false.
+        """
         data = base64.b64decode(content, validate=True) if encoding == "base64" else content.encode("utf-8")
         target = await asyncio.to_thread(
             run_vault_mutation,
             file_lock,
             partial(
-                write_vault_file, vault, Path(path), data, replace=replace, expected_sha256=expected_sha256
+                write_vault_file,
+                vault,
+                Path(path),
+                data,
+                replace=replace,
+                allow_blank_note=encoding == "utf-8",
+                expected_sha256=expected_sha256,
             ),
         )
         return {

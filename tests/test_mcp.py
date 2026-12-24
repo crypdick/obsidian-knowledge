@@ -179,8 +179,14 @@ def test_overwrite_and_blank_content(tmp_path):
         await server.call_tool("vault_write", {"path": "note.md", "content": "Original"})
         with pytest.raises(ToolError, match="already exists"):
             await server.call_tool("vault_write", {"path": "note.md", "content": "Replacement"})
+        with pytest.raises(ToolError, match="already exists"):
+            await server.call_tool("vault_write", {"path": "note.md", "content": ""})
         with pytest.raises(ToolError, match="empty"):
-            await server.call_tool("vault_write", {"path": "note.md", "content": " "})
+            await server.call_tool("vault_write", {"path": "note.md", "content": " ", "replace": True})
+        with pytest.raises(ToolError, match="empty"):
+            await server.call_tool("vault_write", {"path": "data.bin", "content": ""})
+        with pytest.raises(ToolError, match="empty"):
+            await server.call_tool("vault_write", {"path": "data.md", "content": "", "encoding": "base64"})
         assert (tmp_path / "note.md").read_text() == "Original"
         await server.call_tool("vault_write", {"path": "note.md", "content": "Replacement", "replace": True})
         assert (tmp_path / "note.md").read_text() == "Replacement"
@@ -419,5 +425,23 @@ def test_sdk_streamable_http_client(tmp_path):
                             "vault_write", {"path": "sdk.md", "content": "Overwrite"}
                         )
                         assert rejected.isError is True
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("content", ["", "\n"])
+def test_write_blank_markdown_note(tmp_path, content):
+    async def exercise():
+        server = create_server(tmp_path)
+        write = next(tool for tool in await server.list_tools() if tool.name == "vault_write")
+        schema = write.inputSchema
+        assert "content" in schema["required"]
+        assert schema["properties"]["content"].get("minLength", 0) == 0
+        path = "Journal/Annually/2027-Y.md"
+        with pytest.raises(ToolError, match="content"):
+            await server.call_tool("vault_write", {"path": path})
+        assert not (tmp_path / path).exists()
+        await server.call_tool("vault_write", {"path": path, "content": content})
+        assert (tmp_path / path).read_bytes() == content.encode()
 
     asyncio.run(exercise())
