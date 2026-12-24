@@ -142,11 +142,13 @@ def write_vault_file(
     content: bytes,
     *,
     replace: bool = False,
+    allow_blank_note: bool = False,
     expected_content: bytes | None = None,
     expected_sha256: str | None = None,
 ) -> Path:
     """Initialize new-note metadata, then atomically write, fsync, and verify bytes."""
-    if not content.strip():
+    # NOTE: docs/MCP.md, vault_write: explicit blank bodies cannot truncate an existing note.
+    if not content.strip() and (not allow_blank_note or replace or relative_path.suffix.lower() != ".md"):
         raise ValueError("refusing to write empty vault content")
 
     if expected_sha256 is not None:

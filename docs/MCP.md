@@ -111,8 +111,10 @@ binary files as embedded resources.
   base64 content to write exact binary bytes. The result includes the
   vault-relative path, success status, and `index` result
   (see [indexing after writes](#indexing-after-writes)).
-  Blank content and existing files are rejected unless `replace=True` permits
-  overwriting. A lowercase `expected_sha256` requires `replace=True` and a
+  `content` is required. Pass `content=""` to create a blank UTF-8 Markdown
+  note with `replace=False`; whitespace such as a single newline is preserved.
+  Blank input is rejected for other file types, base64 and `replace=True`.
+  Existing files require `replace=True`. A lowercase `expected_sha256` requires `replace=True` and a
   matching existing file. Parent directories are created as needed. New Markdown notes
   apply the declarative [configured creation defaults](configuration.md#note-creation)
   before writing; replacements never rerun them. No running app is required.
