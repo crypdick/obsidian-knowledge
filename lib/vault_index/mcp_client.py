@@ -114,19 +114,22 @@ async def invoke(config: ClientConfig, tool: str, params: dict[str, Any], second
                 "vault_patch": {"edits"},
                 "vault_list": {"entry_type", "include", "exclude"},
             }.get(tool, set()).intersection(params)
+            missing: set[str] = set()
             if extensions:
                 available = await session.list_tools()
                 properties: dict[str, Any] = next(
                     (item.inputSchema.get("properties", {}) for item in available.tools if item.name == tool),
                     {},
                 )
-                if not extensions.issubset(properties):
-                    raise ValueError(f"MCP {tool} does not advertise requested parameters; upgrade server")
-            reply = await session.call_tool(tool, params)
+                missing = extensions.difference(properties)
+            # Raise only after clean shutdown: SDK task groups wrap in-session errors.
+            reply = None if missing else await session.call_tool(tool, params)
     except (ExceptionGroup, httpx.HTTPError, TimeoutError) as exc:
         raise ValueError(
             f"MCP {tool} request failed; check endpoint and authentication. No local fallback."
         ) from exc
+    if reply is None:
+        raise ValueError(f"MCP {tool} does not advertise {', '.join(sorted(missing))}; upgrade server")
     if reply.isError:
         raise ValueError(
             f"MCP {tool}: " + " ".join(part.text for part in reply.content if part.type == "text")

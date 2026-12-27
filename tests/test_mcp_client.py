@@ -194,7 +194,7 @@ def test_remote_inspection_and_guarded_writes(client, tmp_path, capsys):
     assert (root / "a/1.md").read_bytes() == b"1 2"
 
 
-def test_old_server_cannot_silently_ignore_stale_write_guard(client, monkeypatch, tmp_path):
+def test_old_server_rejects_unsupported_parameters_before_dispatch(client, monkeypatch, tmp_path, mocker):
     note = tmp_path / "remote/note"
     note.write_text("existing")
 
@@ -204,18 +204,43 @@ def test_old_server_cannot_silently_ignore_stale_write_guard(client, monkeypatch
                 SimpleNamespace(
                     name="vault_write",
                     inputSchema={"properties": {"path": {}, "content": {}, "replace": {}, "encoding": {}}},
-                )
+                ),
+                SimpleNamespace(name="vault_search", inputSchema={"properties": {"query": {}}}),
             ]
         )
 
     monkeypatch.setattr(ClientSession, "list_tools", legacy_catalog)
-    with pytest.raises(ValueError, match="vault_write"):
+    dispatch = mocker.spy(ClientSession, "call_tool")
+    local = mocker.spy(cli, "run_host_write_command")
+    with pytest.raises(
+        ValueError, match="MCP vault_write does not advertise expected_sha256; upgrade server"
+    ):
         client("write", "note", "--replace", "--expected-sha256", "0" * 64, stdin=b"guarded")
-    with pytest.raises(ValueError, match="vault_search"):
+    with pytest.raises(ValueError, match="MCP vault_search does not advertise path; upgrade server"):
         client("search", "note", "--path", "wiki")
+    with pytest.raises(ValueError, match="MCP vault_list does not advertise include; upgrade server"):
+        client("list", "--include", "*.md")
+    with pytest.raises(ValueError, match="MCP vault_patch does not advertise edits; upgrade server"):
+        client("patch", "note", "--edits-json", '[{"old_str":"existing","new_str":"edited"}]')
+    dispatch.assert_not_called()
+    local.assert_not_called()
     assert note.read_text() == "existing"
     assert client("write", "note", "--replace", stdin=b"ordinary") == 0
     assert note.read_text() == "ordinary"
+
+
+def test_mixed_discovery_errors_stay_redacted(client, monkeypatch):
+    async def broken_catalog(self, **kwargs):
+        nested = ExceptionGroup("discovery", [ValueError("upgrade server: private detail")])
+        raise ExceptionGroup("transport", [nested, httpx.ReadError("private endpoint")])
+
+    monkeypatch.setattr(ClientSession, "list_tools", broken_catalog)
+    with pytest.raises(ValueError) as error:
+        client("search", "note", "--path", "wiki")
+    assert (
+        str(error.value)
+        == "MCP vault_search request failed; check endpoint and authentication. No local fallback."
+    )
 
 
 def test_bad_listing_offset_cannot_loop(client, monkeypatch):
