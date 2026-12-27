@@ -45,7 +45,11 @@ gardener commands with the server's vault, without accepting arbitrary argv or
 using host writer delegation. `native_vault.py` implements app-backed
 operations for both adapters, and `obsidian_cli.py` runs the official CLI with
 fixed vault selection and filesystem identity checks. Both native and gardener
-subprocesses use bounded output and deadlines. Obsidian owns app operations and
+subprocesses use bounded output and deadlines. `mcp_preview.py` returns bounded image content. `preview.py` and `preview.js`
+inspect a server-approved native tab; `widget_test.py` instead sends HTML to a
+separate, networkless worker running `widget_worker.cjs`. Never run the worker
+in the vault process or use native preview as its fallback.
+Obsidian owns app operations and
 link rewriting; these tools require a live app. Importing `lib` enables beartype runtime checks.
 
 `vector_search.py` registers a memweave hybrid strategy using sqlite-vec's native

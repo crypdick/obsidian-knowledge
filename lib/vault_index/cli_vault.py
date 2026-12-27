@@ -140,6 +140,16 @@ def add_vault_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> No
 
     command("info", "Report vault information through Obsidian")
 
+    preview = command("preview", "Inspect an approved Markdown reading view and optional widget")
+    preview.add_argument("--widget", help="Vault-relative path of embedded HTML")
+    widget = command("widget-test", "Render an HTML file in the isolated widget worker")
+    widget.add_argument("--theme", choices=["light", "dark"], default="light")
+    widget.add_argument("--height", type=int, default=600)
+    for render in (preview, widget):
+        render.add_argument("path")
+        render.add_argument("--width", type=int, default=800)
+        render.add_argument("--actions", type=TypeAdapter(list[dict[str, str]]).validate_json, metavar="JSON")
+
     delete = command("delete", "Trash a vault file through Obsidian")
     delete.add_argument("path")
 
@@ -256,6 +266,16 @@ def run_vault_command(args: argparse.Namespace, vault: Path) -> int:
                     limit=args.limit,
                     offset=args.offset,
                 ).model_dump(),
+            )
+        case "preview":
+            from lib.vault_index.preview import preview
+
+            report = json.dumps(asyncio.run(preview(vault, args.path, args.widget, args.width, args.actions)))
+        case "widget-test":
+            from lib.vault_index.widget_test import widget_test
+
+            report = json.dumps(
+                widget_test(vault, args.path, args.theme, args.width, args.height, args.actions)
             )
         case "mkdir":
             target = make_vault_directory(vault, args.path)

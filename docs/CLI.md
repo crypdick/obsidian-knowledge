@@ -176,6 +176,8 @@ with the same path checks and JSON results as the [MCP app tools](MCP.md#app-bac
 | `recent [--n N] [--path-filter FOLDER]` | List recently modified Markdown notes. |
 | `grep QUERY [--path-filter FOLDER] [--max-results N]` | Find literal text in live notes without the search index. |
 | `info` | Report native vault information. |
+| `preview PATH [--widget HTML] [--width N] [--actions JSON]` | Inspect a reviewed note in a temporary [Obsidian reading tab](MCP.md#rendered-previews). |
+| `widget-test HTML [--theme light/dark] [--width N] [--height N] [--actions JSON]` | Check [HTML in isolation](widget-test.md). Both commands return JSON with a base64 PNG in `screenshot`. |
 | `delete PATH` | Trash a file through Obsidian. |
 | `move SOURCE DESTINATION [--dry-run]` | Move a file using Obsidian's link update settings. Use `--dry-run` to check the source and destination without moving. |
 

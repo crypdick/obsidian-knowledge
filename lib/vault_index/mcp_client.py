@@ -137,6 +137,13 @@ async def invoke(config: ClientConfig, tool: str, params: dict[str, Any], second
     if reply.structuredContent is None:
         raise ValueError(f"Missing structured response from {tool}")
     result = reply.structuredContent
+    if tool in {"vault_preview", "vault_widget_test"}:
+        from mcp.types import ImageContent
+
+        image = next((part for part in reply.content if isinstance(part, ImageContent)), None)
+        if image is None or image.mimeType != "image/png":
+            raise ValueError("Missing preview PNG")
+        result["screenshot"] = image.data
     if tool == "download_file":
         from mcp.types import BlobResourceContents, EmbeddedResource
 

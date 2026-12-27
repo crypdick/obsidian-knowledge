@@ -149,6 +149,8 @@ def test_invalid_replies(client, monkeypatch, capsys):
     with pytest.raises(ValueError, match="structured"):
         client("info")
     reply.structuredContent = {}
+    with pytest.raises(ValueError, match="Missing preview PNG"):
+        client("preview", "a.md")
     with pytest.raises(ValueError, match="Missing MCP file"):
         client("read", "a")
     reply.content = [
@@ -284,3 +286,43 @@ def test_remote_templates(client, tmp_path, capsys):
     assert client("create-from-template", "daily", "--date", "2028-02-29") == 0
     assert capsys.readouterr().out == "Diary/2028-02-29.md\n"
     assert (tmp_path / "remote/Diary/2028-02-29.md").read_text() == "entry"
+
+
+def test_preview_roundtrip(client, monkeypatch, tmp_path, capsys):
+    from lib.vault_index import mcp_preview, widget_test
+    from lib.vault_index.obsidian_cli import NativeObsidian
+
+    monkeypatch.setenv("OBSIDIAN_KNOWLEDGE_PREVIEW_HASHES", json.dumps({"a.md": "0" * 64}))
+
+    async def image(self, command, code, raw):
+        return {"renderer": "reading-view", "screenshot": "iVBORw0KGgo="}
+
+    def synthetic(vault, path, theme, width, height, actions):
+        assert path == "a.html" and theme == "dark" and width == 390 and height == 600
+        assert actions == [{"selector": "button", "action": "click"}]
+        return {"renderer": "synthetic", "screenshot": "iVBORw0KGgo="}
+
+    monkeypatch.setattr(NativeObsidian, "run_json", image)
+    monkeypatch.setattr(widget_test, "widget_test", synthetic)
+    monkeypatch.setattr(mcp_preview, "widget_test", synthetic)
+    for prefix in ([], ["--local"]):
+        assert client(*prefix, "preview", "a.md") == 0
+        assert json.loads(capsys.readouterr().out) == {
+            "renderer": "reading-view",
+            "screenshot": "iVBORw0KGgo=",
+        }
+        assert (
+            client(
+                *prefix,
+                "widget-test",
+                "a.html",
+                "--theme",
+                "dark",
+                "--width",
+                "390",
+                "--actions",
+                '[{"selector":"button","action":"click"}]',
+            )
+            == 0
+        )
+        assert json.loads(capsys.readouterr().out) == {"renderer": "synthetic", "screenshot": "iVBORw0KGgo="}

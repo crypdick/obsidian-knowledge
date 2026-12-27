@@ -257,6 +257,62 @@ already dispatched to the app: verify note state before retrying a failed
 mutation. Native operations retain the app's semantics, including its formatting and link handling, rather than the verified
 filesystem writer's guarantees.
 
+## Rendered previews
+
+Both tools return an MCP PNG image alongside structured results, not a
+server path. See [operation parity](operation-parity.md) for the differences
+between the installed app, CLI, server and connector.
+
+- `vault_widget_test(path, theme="light", width=800, height=600, actions=None)`
+  renders one visible HTML fragment in a [networkless worker](widget-test.md).
+  Use this first, including for new or changed code.
+- `vault_preview(path, widget=None, width=800, actions=None)` opens an
+  operator-approved Markdown file in a temporary native reading tab. It
+  captures the visible note or an explicitly targeted embedded HTML path,
+  then closes the tab and restores the previous tab if still in control.
+  Width constrains the reading pane (320–1600 CSS pixels); check actual
+  dimensions, which depend on the app window, theme and margins.
+
+For example, compare an output before and after moving a slider:
+
+```bash
+obsidian-knowledge preview wiki/demo.md --widget wiki/demo.html --width 420 \
+  --actions '[{"action":"inspect","selector":"output"},
+              {"action":"input","selector":"#slider","value":"4"},
+              {"action":"inspect","selector":"output"}]'
+```
+
+Up to 12 steps take a CSS selector (128 characters max) and optional string
+value (256 characters max). `inspect` reads the first match. Only a targeted
+widget accepts `click` on a button, checkbox or radio and `input` on a
+range, number, text field, select or textarea. The report includes
+observations, computed styles, theme, final text (4096 characters) and up
+to 20 iframe messages during interaction. It does not expose global console
+history or capture startup errors. The crop excludes a six-pixel paint
+marker strip. Hidden windows, changed targets, stale pixels, missing
+embeds, non-default zoom and images above 3 MB fail the check.
+
+Check `renderer`. With JS Engine disabled, `scoped-embed` temporarily mounts
+only the selected reviewed fragment in the note's actual embed card.
+`app-embed` observes an iframe produced by the app's embed integration.
+`reading-view` reports the note, not an iframe. None enables plugins.
+
+### Native preview approval
+
+Disabled by default. Use a dedicated, visible desktop with no unrelated UI,
+untrusted plugins or concurrent writers. **Not a sandbox:** the app renders
+Markdown, and same-origin HTML can access the host. Review the entire note
+and all its dependencies as trusted code. Keep global script execution
+disabled on shared vaults. For an authenticated, trusted preview instance,
+set `OBSIDIAN_KNOWLEDGE_PREVIEW_HASHES` on the server to a small JSON object
+mapping exact vault-relative paths to reviewed lowercase SHA-256 digests.
+Include the Markdown file and each embedded HTML file. Non-HTML embeds are
+unsupported. Limit previews to 20 embeds and 1 MiB per file. Do not generate approvals automatically from writable content
+or accept them as request arguments. Changed bytes require fresh review.
+The app checks hashes before opening; these checks cannot isolate concurrent
+sync changes or constrain what trusted scripts do. Remove the setting when
+done. Never expose arbitrary app eval or CDP to vault clients.
+
 ## Gardener tools
 
 The fixed maintenance commands below use the same [vault maintenance](CLI.md#vault-maintenance) code and
