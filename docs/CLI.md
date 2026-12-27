@@ -52,9 +52,9 @@ before retrying. Remove `client.yaml` to return to local defaults.
   papercuts and gardener commands use the corresponding MCP tools.
   Remote `read` uses checksum-verified `download_file` (6 MiB limit).
   Remote `reindex` queues `vault_search_update`; it never waits for indexing.
-  For guarded writes, multi-edit patches and new listing filters, the client
-  checks discovery before calling so an older server cannot ignore those
-  arguments. Upgrade the server before using these features.
+  For scoped searches, guarded writes, multi-edit patches and listing filters,
+  the client checks discovery before calling. If the server lacks a requested
+  parameter, the client names it and stops. Upgrade the server before retrying.
 - Setup, preference initialization, rule installation, hooks and `index-worker`
   are host operations. The MCP server always runs its query subprocesses locally.
 
@@ -176,6 +176,8 @@ with the same path checks and JSON results as the [MCP app tools](MCP.md#app-bac
 | `recent [--n N] [--path-filter FOLDER]` | List recently modified Markdown notes. |
 | `grep QUERY [--path-filter FOLDER] [--max-results N]` | Find literal text in live notes without the search index. |
 | `info` | Report native vault information. |
+| `preview PATH [--widget HTML] [--width N] [--actions JSON]` | Inspect a reviewed note in a temporary [Obsidian reading tab](MCP.md#rendered-previews). |
+| `widget-test HTML [--theme light/dark] [--width N] [--height N] [--actions JSON]` | Check [HTML in isolation](widget-test.md). Both commands return JSON with a base64 PNG in `screenshot`. |
 | `delete PATH` | Trash a file through Obsidian. |
 | `move SOURCE DESTINATION [--dry-run]` | Move a file using Obsidian's link update settings. Use `--dry-run` to check the source and destination without moving. |
 

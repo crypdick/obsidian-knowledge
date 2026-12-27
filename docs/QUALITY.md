@@ -7,6 +7,8 @@ manual checklists.
 ## Verification
 
 Use `uv run pytest --no-cov tests/test_relevant_area.py` for targeted tests.
+Pytest defaults to short tracebacks so fixture arguments such as inherited
+environment dictionaries stay out of routine failure output.
 The full gate runs through `new-feature merge` before integration and in CI:
 
 ```bash

@@ -42,6 +42,7 @@ from lib.vault_index.mcp_index import (
 )
 from lib.vault_index.mcp_inspect import register_inspection_tools
 from lib.vault_index.mcp_native import register_native_tools
+from lib.vault_index.mcp_preview import register_preview_tools
 from lib.vault_index.models import ManagedSearchHit, ManagedSearchReport, SearchReport
 from lib.vault_index.native_vault import restricted_vault_path, run_vault_mutation
 from lib.vault_index.search_budget import search_ttl_seconds
@@ -382,6 +383,7 @@ def create_server(
         return {"path": relative, "index": await refresh_index(vault, [relative])}
 
     register_inspection_tools(server, vault)
+    register_preview_tools(server, vault, file_lock)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False))
     async def download_file(path: str) -> Annotated[CallToolResult, DownloadMetadata]:

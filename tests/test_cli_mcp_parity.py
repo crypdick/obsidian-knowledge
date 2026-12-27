@@ -44,6 +44,8 @@ CLI_TO_MCP = {
     "recent": {"vault_recent"},
     "grep": {"vault_grep"},
     "info": {"vault_info"},
+    "preview": {"vault_preview"},
+    "widget-test": {"vault_widget_test"},
     "delete": {"vault_delete"},
     "move": {"vault_move"},
     "garden audit": {"vault_garden_audit", "vault_garden_audit_page"},

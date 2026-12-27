@@ -92,7 +92,7 @@ safe_to_delete = ["coverage.json"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "--no-header -n auto --maxprocesses=4 -q --durations=5 --durations-min=1.0 --failed-first"
+addopts = "--tb=short --no-header -n auto --maxprocesses=4 -q --durations=5 --durations-min=1.0 --failed-first"
 timeout = 30
 timeout_method = "thread"
 

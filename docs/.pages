@@ -1,6 +1,9 @@
 nav:
   - Home: index.md
   - CLI reference: CLI.md
+  - MCP reference: MCP.md
+  - Operation parity: operation-parity.md
+  - Test an HTML widget: widget-test.md
   - Configuration: configuration.md
   - Hooks and vault protection: hooks.md
   - Architecture: ARCHITECTURE.md
