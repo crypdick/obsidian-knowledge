@@ -94,6 +94,15 @@ def _rescale(raw: float) -> float:
     return round(raw * 100, 1)
 
 
+def search_path_prefix(vault: Path, path: str | None) -> str:
+    # NOTE: docs/CLI.md: --path is a literal directory, not a filename or glob.
+    if path is None:
+        return ""
+    if not path:
+        raise ValueError("search path must not be empty")
+    return os.path.join(index_path(vault, path), "")
+
+
 class Indexer:
     """Vault-aware wrapper around memweave.
 
@@ -224,7 +233,12 @@ class Indexer:
         return with_snippets(self.vault_root, hits, query)
 
     def _sqlite_fts_search(
-        self, query: str, candidate_count: int, keep: Callable[[str], bool] = lambda _path: True
+        self,
+        query: str,
+        candidate_count: int,
+        keep: Callable[[str], bool] = lambda _path: True,
+        *,
+        path_prefix: str = "",
     ) -> list[Hit]:
         """Use the persisted FTS table directly when vector retrieval is degraded.
 
@@ -246,10 +260,10 @@ class Indexer:
                     """
                     SELECT path, -bm25(chunks_fts) AS score
                     FROM chunks_fts
-                    WHERE chunks_fts MATCH ?
+                    WHERE chunks_fts MATCH ? AND instr(path, ?) = 1
                     ORDER BY bm25(chunks_fts)
                     """,
-                    (match_query,),
+                    (match_query, path_prefix),
                 )
                 for path, score in rows:
                     rel = self._abs_to_rel(path)
@@ -402,6 +416,7 @@ class Indexer:
         top_k: int | None = None,
         min_score: float | None = None,
         override_digest_filter: bool = False,
+        path: str | None = None,
     ) -> list[Hit]:
         """Return ranked hits; see search_report for retrieval metadata."""
         return self.search_report(
@@ -409,6 +424,7 @@ class Indexer:
             top_k=top_k,
             min_score=min_score,
             override_digest_filter=override_digest_filter,
+            path=path,
         ).hits
 
     def _retrieve(self, query: str, candidate_count: int, top_k: int) -> list[memweave.SearchResult]:
@@ -442,6 +458,7 @@ class Indexer:
         top_k: int | None = None,
         min_score: float | None = None,
         override_digest_filter: bool = False,
+        path: str | None = None,
     ) -> SearchReport:
         """Run retrieval and report its actual mode, including query fallbacks.
 
@@ -452,6 +469,7 @@ class Indexer:
         """
         from lib.vault_index.filters import apply_filters
 
+        prefix = search_path_prefix(self.vault_root, path)
         overrides: dict[str, int | float] = {}
         if top_k is not None:
             overrides["top_k"] = top_k
@@ -471,10 +489,9 @@ class Indexer:
                 if override_digest_filter
                 else partial(path_passes, filt=self.config.digest)
             )
-            hits = self._with_snippets(filtered(self._sqlite_fts_search(query, candidate_count, keep)), query)
-            hidden = (
-                0 if hits or override_digest_filter else len(self._sqlite_fts_search(query, candidate_count))
-            )
+            search = partial(self._sqlite_fts_search, query, candidate_count, path_prefix=prefix)
+            hits = self._with_snippets(filtered(search(keep)), query)
+            hidden = 0 if hits or override_digest_filter else len(search())
             return SearchReport(
                 mode="keyword", degraded_reason=reason, hits=hits, outside_digest_matches=hidden
             )
@@ -492,7 +509,9 @@ class Indexer:
             if override_digest_filter
             else lambda path: path_passes(self._abs_to_rel(path), config.digest)
         )
-        self._store.register_strategy("hybrid", IndexedHybridSearch(self._store.config.query.hybrid, keep))
+        self._store.register_strategy(
+            "hybrid", IndexedHybridSearch(self._store.config.query.hybrid, keep, path_prefix=prefix)
+        )
         try:
             raw = self._retrieve(query, candidate_count, effective_top_k)
         except IndexBusyError:

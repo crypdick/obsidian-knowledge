@@ -96,3 +96,38 @@ def test_hybrid_search_finds_digest_note_crowded_out_by_other_matches(tmp_path, 
         assert [hit.path for hit in instance.search_report("workaround").hits] == ["wiki/fix.md"]
     finally:
         asyncio.run(instance._store.close())
+
+
+def test_search_path_limits_hidden_counts_and_all_before_top_k(tmp_path):
+    vault = make_vault(tmp_path)
+    (vault / "Utility/archive").mkdir()
+    (vault / "Utility/archive/fix.md").write_text("A longer note about the documented workaround.")
+    instance = Indexer(vault, tmp_path / "cache", CONFIG, vector_enabled=False)
+    try:
+        instance.full_reindex()
+        report = instance.search_report("workaround", path="Utility/archive")
+        assert (report.hits, report.outside_digest_matches) == ([], 1)
+        hits = instance.search("workaround", path="Utility/archive/", override_digest_filter=True, top_k=1)
+        assert [hit.path for hit in hits] == ["Utility/archive/fix.md"]
+        assert instance.search_report("workaround", path="missing").outside_digest_matches == 0
+    finally:
+        asyncio.run(instance._store.close())
+
+
+def test_hybrid_search_path_is_literal_recursive_and_per_query(tmp_path, fake_ollama):
+    vault = tmp_path / "vault"
+    folder = "wiki/Field [1]_%"
+    paths = [f"{folder}/direct.md", f"{folder}/sub/child.md"]
+    for note in [*paths, f"{folder}-old/note.md", "wiki/Field 1_a/note.md", "wiki/field [1]_%/other.md"]:
+        (vault / note).parent.mkdir(parents=True, exist_ok=True)
+        (vault / note).write_text(f"orchid {note}")
+    instance = Indexer(vault, tmp_path / "cache", CONFIG)
+    try:
+        instance.full_reindex()
+        report = instance.search_report("orchid", path=folder + "/")
+        assert report.mode == "hybrid"
+        assert {hit.path for hit in report.hits} == set(paths)
+        assert instance.search("orchid", path="missing", override_digest_filter=True) == []
+        assert len(instance.search("orchid")) == 5
+    finally:
+        asyncio.run(instance._store.close())

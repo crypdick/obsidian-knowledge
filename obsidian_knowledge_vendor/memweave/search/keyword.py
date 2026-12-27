@@ -763,6 +763,9 @@ class KeywordSearch:
         rows = await ks.search(db, "PostgreSQL connection", None, model, limit=10)
     """
 
+    def __init__(self, *, path_prefix: str = "") -> None:
+        self.path_prefix = path_prefix
+
     async def search(
         self,
         db: aiosqlite.Connection,
@@ -816,6 +819,9 @@ class KeywordSearch:
         params: list[object] = [fts_query, model]
         if source_filter:
             params.append(source_filter)
+        if self.path_prefix:
+            source_clause += " AND instr(path, ?) = 1"
+            params.append(self.path_prefix)
         params.append(limit)
 
         sql = (

@@ -593,6 +593,7 @@ def run_retrieval_command(args: argparse.Namespace) -> int:
         query,
         top_k=args.top_k,
         override_digest_filter=args.all,
+        path=getattr(args, "path", None),
     )
     result.warnings = read_freshness(vault).warnings
     return render_search(args, result)
@@ -688,6 +689,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_search = sub.add_parser("search", help="Search the vault index")
     p_search.add_argument("query", help="Free-text query")
     p_search.add_argument("--vault", type=Path, default=None)
+    p_search.add_argument(
+        "--path", metavar="DIR", help="Search only this vault-relative directory and its subdirectories"
+    )
     p_search.add_argument("--top-k", type=positive_int, default=None)
     p_search.add_argument(
         "--json", action="store_true", help="Print hits and retrieval mode as one JSON object"

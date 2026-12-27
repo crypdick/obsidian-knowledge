@@ -78,6 +78,8 @@ def test_remote_search(client, tmp_path, capsys):
     from lib.vault_index.index_worker import foreground_reindex
 
     (tmp_path / "remote/orchid.md").write_text("orchids")
+    (tmp_path / "remote/field notes").mkdir()
+    (tmp_path / "remote/field notes/lilies.md").write_text("lilies")
     foreground_reindex(tmp_path / "remote")
     assert client("reindex", "--path", "orchid.md", "--timeout-seconds", "10") == 0
     assert "Queued" in capsys.readouterr().out
@@ -87,6 +89,8 @@ def test_remote_search(client, tmp_path, capsys):
     output = capsys.readouterr()
     assert json.loads(output.out)["hits"][0]["path"] == "orchid.md"
     assert "No index worker" in output.err and "degraded" in output.err
+    assert client("search", "orchids OR lilies", "--path", "field notes/", "--json", "--all") == 0
+    assert [hit["path"] for hit in json.loads(capsys.readouterr().out)["hits"]] == ["field notes/lilies.md"]
     assert client("remember", "orchids") == 0
     assert "Potential homes:" in capsys.readouterr().out
     assert client("doctor", "--query", "orchids") == 0
@@ -207,6 +211,8 @@ def test_old_server_cannot_silently_ignore_stale_write_guard(client, monkeypatch
     monkeypatch.setattr(ClientSession, "list_tools", legacy_catalog)
     with pytest.raises(ValueError, match="vault_write"):
         client("write", "note", "--replace", "--expected-sha256", "0" * 64, stdin=b"guarded")
+    with pytest.raises(ValueError, match="vault_search"):
+        client("search", "note", "--path", "wiki")
     assert note.read_text() == "existing"
     assert client("write", "note", "--replace", stdin=b"ordinary") == 0
     assert note.read_text() == "ordinary"

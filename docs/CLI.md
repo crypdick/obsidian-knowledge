@@ -82,7 +82,7 @@ Use these commands to configure, search, and maintain the vault:
 | `search-update [--force \| --path PATH]` | Queue reconciliation, a new generation, or selected path updates for the worker, even when it is offline. Repeat `--path` to queue multiple paths. |
 | `reindex [--force] [--path PATH] [--timeout-seconds N]` | Queue coalesced work when the worker runs (`--force` requests a new generation). Otherwise, drain the same queue and generation lifecycle in the foreground, with progress on interactive stderr. Index changed files and remove stale index entries. Keyword-only indexes receive a replacement vector generation when embeddings return. `--force` reprocesses unchanged files too. `--path` (repeatable) updates only the named vault-relative files or folders: notes present are indexed, and entries at or under a path that no longer exists (or is now excluded) are removed, so passing both the old and new path records a move without re-embedding. It exits 3 when the index is not ready, the embedder is unavailable, or another index operation holds the lock. Does not delete vault notes. |
 | `index-worker [--quiet-seconds N] [--scan-seconds N]` | Watch edits, coalesce work, cancel superseded indexing, and reconcile periodically. Defaults: 30 and 3600 seconds. |
-| `search QUERY [--top-k N] [--all] [--json]` | Print ranked paths and snippets, or a JSON search report. `--all` bypasses the digest filter, not the indexing exclusions. |
+| `search QUERY [--path DIR] [--top-k N] [--all] [--json]` | Print ranked paths and snippets, or a JSON search report. `--all` bypasses the digest filter, not the indexing exclusions. |
 | `remember TEXT [--top-k N] [--all]` | Print scored candidate homes; does not save the memory. |
 | `papercut DESCRIPTION` | Append avoidable or fixable workflow friction to the repository's vault log, or the global log if no repository is identified. |
 | `doctor [--query TEXT] [--top-k N] [--digest-only]` | Report index rows, semantic availability, and sample retrieval results. Repeat `--query` for multiple checks. |
@@ -178,6 +178,18 @@ with the same path checks and JSON results as the [MCP app tools](MCP.md#app-bac
 | `info` | Report native vault information. |
 | `delete PATH` | Trash a file through Obsidian. |
 | `move SOURCE DESTINATION [--dry-run]` | Move a file using Obsidian's link update settings. Use `--dry-run` to check the source and destination without moving. |
+
+## Search within a directory
+
+```bash
+obsidian-knowledge search "orchid greenhouse" --path "wiki/Field notes/" --top-k 5
+```
+
+`--path` limits keyword and semantic candidates to one vault-relative directory
+and its subdirectories before ranking. The trailing slash is optional. Names
+are literal and case-sensitive: `wiki/Field notes` excludes `wiki/Field notes-old`.
+Absolute paths and `..` components are rejected. A directory with no indexed
+notes returns no hits. `--all` bypasses the digest filter only within that directory.
 
 ## JSON search output
 
