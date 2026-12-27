@@ -115,7 +115,8 @@ def test_populated_cache_search_uses_native_vector_search(tmp_path, monkeypatch,
         asyncio.run(instance._store.close())
 
 
-def test_vector_query_plan_never_scans_chunks(tmp_path):
+@pytest.mark.parametrize("scoped", [False, True])
+def test_vector_query_plan_never_scans_chunks(tmp_path, scoped):
     """Guard retrieval cost through the query plan, not machine-dependent wall time.
 
     The deployed regression scanned every chunk row, including its stored JSON
@@ -134,7 +135,7 @@ def test_vector_query_plan_never_scans_chunks(tmp_path):
             await connection.load_extension(sqlite_vec.loadable_path())
             statements: list[str] = []
             await connection.set_trace_callback(statements.append)
-            strategy = IndexedHybridSearch(HybridConfig())
+            strategy = IndexedHybridSearch(HybridConfig(), path_prefix=f"{tmp_path}/wiki/" if scoped else "")
             await strategy.search(connection, "x", [1.0, *([0.0] * 1023)], "ollama/bge-m3", 1)
             await connection.set_trace_callback(None)
             (vector_sql,) = [sql for sql in statements if "embedding MATCH" in sql]
@@ -143,7 +144,10 @@ def test_vector_query_plan_never_scans_chunks(tmp_path):
 
     steps = asyncio.run(plan())
     assert any(step.startswith("SCAN chunks_vec VIRTUAL TABLE") for step in steps)
-    assert "SEARCH chunks USING COVERING INDEX idx_chunks_model_source_id (model=?)" in steps
+    if scoped:
+        assert "SEARCH chunks USING INDEX idx_chunks_path (path>? AND path<?)" in steps
+    else:
+        assert "SEARCH chunks USING COVERING INDEX idx_chunks_model_source_id (model=?)" in steps
     scans = [step for step in steps if step.startswith("SCAN")]
     assert all(step.startswith(("SCAN chunks_vec VIRTUAL TABLE", "SCAN n")) for step in scans), steps
 
@@ -320,6 +324,7 @@ def test_exhausted_chunk_budget_reports_keyword_fallback_not_empty_hybrid(tmp_pa
     seed_cache(cache, tmp_path, count=4100)
     with closing(sqlite3.connect(cache / "index.sqlite")) as connection, connection:
         connection.execute("UPDATE chunks SET path = ?", (str(tmp_path / "long.md"),))
+        connection.execute("UPDATE chunks SET path = ? WHERE id = '0'", (str(tmp_path / "sub/semantic.md"),))
         connection.execute(
             "INSERT INTO chunks_fts VALUES ('needle', 'last', ?, 'memory', 'ollama/bge-m3', 1, 1)",
             (str(tmp_path / "eligible.md"),),
@@ -331,6 +336,11 @@ def test_exhausted_chunk_budget_reports_keyword_fallback_not_empty_hybrid(tmp_pa
 
     instance._store.embedding_provider.embed_query = embed_query
     try:
+        # A scoped query must not exhaust the 4096-chunk budget on the long
+        # note, nor return the out-of-scope FTS hit instead of the vector match.
+        scoped = instance.search_report("needle", path="sub")
+        assert scoped.mode == "hybrid"
+        assert [hit.path for hit in scoped.hits] == ["sub/semantic.md"]
         report = instance.search_report("needle")
         assert report.mode == "keyword"
         assert report.degraded_reason == "eligible document candidate budget exhausted"

@@ -193,3 +193,9 @@ def test_retrieval_with_healthy_vector_index(tmp_path, monkeypatch, capsys):
     output = capsys.readouterr()
     assert "wiki/note.md" in output.out
     assert "No index worker" in output.err
+
+
+@pytest.mark.parametrize("path", ["", "/outside", "wiki/../elsewhere"])
+def test_invalid_search_path_never_widens_search(keyword_index, path):
+    with pytest.raises(ValueError, match="path"):
+        keyword_index.search("greenhouse", path=path)

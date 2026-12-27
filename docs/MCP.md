@@ -38,9 +38,10 @@ running a foreground rebuild. Local reads stream bytes to stdout; MCP delivers
 binary files as embedded resources.
 
 
-- `vault_search(query, top_k=None, all_paths=False)` returns a structured search
+- `vault_search(query, top_k=None, all_paths=False, path=None)` returns a structured search
   report with `mode`, `degraded_reason`, `warnings`, and scored `hits`. `top_k` must be
-  positive. `all_paths` bypasses the digest filter, retaining index exclusions.
+  positive. `path` limits retrieval and hidden counts to a vault-relative directory
+  and its subdirectories. `all_paths` bypasses the digest filter, not `path` or index exclusions.
   An empty keyword result reports `outside_digest_matches`, the number of other
   indexed notes that match; retry with `all_paths=True` to see them.
   Queries never launch repairs or wait for indexing. Missing vectors or slow
@@ -280,7 +281,7 @@ Preview is the default. Set `apply=True` to publish supported repairs.
   and never changes files.
 
 For scoped clients, `vault_managed_read` rejects protected paths and symlinks.
-`vault_managed_search` applies the same path restrictions to every search hit,
+`vault_managed_search` accepts the same optional `path` as `vault_search` and applies the same path restrictions to every search hit,
 including with `all_paths=true`, and omits hidden hit counts and diagnostics.
 `vault_managed_write` additionally requires Markdown in zones explicitly
 allowed by the vault's `.claude/obsidian-knowledge.yaml`. Grant these tools

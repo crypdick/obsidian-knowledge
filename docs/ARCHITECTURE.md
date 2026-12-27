@@ -56,6 +56,9 @@ repeated nearest-neighbor scans. Pools are capped at sqlite-vec's 4096-candidate
 back to exhaustive JSON-vector retrieval. The strategy owns bounded expansion,
 filters digest eligibility, and deduplicates documents before returning candidates.
 Budget exhaustion degrades explicitly to keyword retrieval.
+Directory-scoped queries use the existing chunk path index to restrict nearest
+neighbors to a literal directory prefix and apply the same prefix before the
+FTS candidate limit. Unscoped vector queries retain the covering index below.
 Schema initialization adds a covering `(model, source, id)` chunk index to both
 new and existing caches. This keeps candidate eligibility off the large chunk
 text/JSON-embedding table without changing ranking, filters, or embedding policy;

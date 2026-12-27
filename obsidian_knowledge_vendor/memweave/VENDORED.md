@@ -27,6 +27,9 @@ these when refreshing the vendored source; worker and search regressions cover
 their externally observable behavior. Single-file updates also expose optional
 count-only embedding progress after cache lookup and batch checkpoints.
 
+KeywordSearch accepts a literal absolute directory prefix to filter FTS
+matches before the hybrid candidate limit.
+
 Search accepts an optional absolute monotonic deadline; the caller shares it across
 embedding and SQLite progress interruption. Read-only initialization no longer
 starts an independent fixed SQL timer.

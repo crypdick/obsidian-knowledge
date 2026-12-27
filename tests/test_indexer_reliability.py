@@ -184,7 +184,7 @@ def test_search_snippets_handle_long_missing_empty_and_traversal_files(tmp_path,
         Hit(path="missing.md", score=8, weight_applied=1),
         Hit(path="../outside.md", score=7, weight_applied=1),
     ]
-    monkeypatch.setattr(instance, "_sqlite_fts_search", lambda query, count, keep: hits)
+    monkeypatch.setattr(instance, "_sqlite_fts_search", lambda query, count, keep, *, path_prefix: hits)
     try:
         result = instance.search("needle", top_k=10, min_score=0.0)
     finally:
@@ -204,7 +204,7 @@ def test_snippet_falls_back_to_first_line_when_query_has_no_match(tmp_path, monk
     monkeypatch.setattr(
         instance,
         "_sqlite_fts_search",
-        lambda query, count, keep: [Hit(path="note.md", score=1, weight_applied=1)],
+        lambda query, count, keep, *, path_prefix: [Hit(path="note.md", score=1, weight_applied=1)],
     )
     try:
         assert instance.search("absent")[0].snippet == "short first line"
@@ -321,7 +321,7 @@ def test_missing_vector_table_can_fall_back_without_rebuild(tmp_path, monkeypatc
 
     instance._store.search = fail
     fallback = [Hit(path="note.md", score=1, weight_applied=1)]
-    monkeypatch.setattr(instance, "_sqlite_fts_search", lambda query, count, keep: fallback)
+    monkeypatch.setattr(instance, "_sqlite_fts_search", lambda query, count, keep, *, path_prefix: fallback)
     monkeypatch.setattr(instance, "_with_snippets", lambda hits, query: hits)
     try:
         assert instance.search("query") == fallback
@@ -337,7 +337,7 @@ def test_query_embedding_failure_falls_back_to_keyword_search(tmp_path, monkeypa
 
     instance._store.search = fail
     fallback = [Hit(path="note.md", score=1, weight_applied=1)]
-    monkeypatch.setattr(instance, "_sqlite_fts_search", lambda query, count, keep: fallback)
+    monkeypatch.setattr(instance, "_sqlite_fts_search", lambda query, count, keep, *, path_prefix: fallback)
     monkeypatch.setattr(instance, "_with_snippets", lambda hits, query: hits)
     try:
         assert instance.search("/data/Videos/Movies") == fallback

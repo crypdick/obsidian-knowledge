@@ -50,6 +50,7 @@ longer loaded. Wiki notes start with `wiki/`; plugin state starts with
 
 ```bash
 obsidian-knowledge search "concept or phrase"
+obsidian-knowledge search "concept or phrase" --path wiki/repos/  # include subdirectories
 obsidian-knowledge read "wiki/path/to/note.md"
 ```
 

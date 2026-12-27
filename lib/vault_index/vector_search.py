@@ -21,9 +21,12 @@ class CandidateBudgetError(RuntimeError):
 class IndexedHybridSearch:
     """Preserve memweave's hybrid scoring without fetching every vector into SQL."""
 
-    def __init__(self, config: HybridConfig, keep: Callable[[str], bool] = lambda _path: True):
+    def __init__(
+        self, config: HybridConfig, keep: Callable[[str], bool] = lambda _path: True, *, path_prefix: str = ""
+    ):
         self.config = config
         self.keep = keep
+        self.path_prefix = path_prefix
 
     async def search(
         self,
@@ -35,7 +38,7 @@ class IndexedHybridSearch:
         *,
         source_filter: str | None = None,
     ) -> list[RawSearchRow]:
-        keyword = KeywordSearch()
+        keyword = KeywordSearch(path_prefix=self.path_prefix)
         if query_vec is None:
             try:
                 await db.execute("SELECT vec_version()")
@@ -53,7 +56,7 @@ class IndexedHybridSearch:
         pool = min(4096, max(200, limit * self.config.candidate_multiplier))
 
         while True:
-            vector_rows = await self.vector_rows(db, query_vec, model, pool, source_filter)
+            vector_rows = await self.vector_rows(db, query_vec, model, pool, source_filter, self.path_prefix)
             keyword_rows = await keyword.search(db, query, None, model, pool, source_filter=source_filter)
             # Eligibility and document identity precede both strategy and vendor
             # cutoffs. Expand only when excluded/repeated chunks consumed the pool.
@@ -74,24 +77,37 @@ class IndexedHybridSearch:
 
     @staticmethod
     async def vector_rows(
-        db: aiosqlite.Connection, query_vec: list[float], model: str, pool: int, source_filter: str | None
+        db: aiosqlite.Connection,
+        query_vec: list[float],
+        model: str,
+        pool: int,
+        source_filter: str | None,
+        path_prefix: str,
     ) -> list[RawSearchRow]:
         blob = struct.pack(f"<{len(query_vec)}f", *query_vec)
         params: list[object] = [blob, pool, model, source_filter or None, source_filter or None]
-        # Keep eligibility on the covering index, never scan JSON embeddings.
-        sql = """
+        # Keep unscoped eligibility on the covering model index. For a subtree,
+        # SQLite otherwise prefers that same index and reads every chunk's path.
+        eligible = "SELECT id FROM chunks WHERE model = ? AND (? IS NULL OR source = ?)"
+        if path_prefix:
+            # Half-open range from "dir/" to "dir0" in SQLite's binary ordering.
+            upper = path_prefix[:-1] + chr(ord(path_prefix[-1]) + 1)
+            eligible = """
+                SELECT id FROM chunks INDEXED BY idx_chunks_path
+                WHERE model = ? AND (? IS NULL OR source = ?) AND path >= ? AND path < ?
+            """
+            params.extend([path_prefix, upper])
+        sql = f"""
             WITH nearest AS MATERIALIZED (
                 SELECT id, distance FROM chunks_vec
                 WHERE embedding MATCH ? AND k = ?
-                  AND id IN (
-                      SELECT id FROM chunks WHERE model = ? AND (? IS NULL OR source = ?)
-                  )
+                  AND id IN ({eligible})
             )
             SELECT c.id, c.path, c.source, c.start_line, c.end_line, c.text,
                    1 - n.distance * n.distance / 2.0 AS score
             FROM nearest n JOIN chunks c ON c.id = n.id
             ORDER BY score DESC
-        """
+        """  # noqa: S608 -- only fixed SQL fragments; all inputs are bound.
         vector_rows = []
         async with db.execute(sql, params) as cursor:
             async for row in cursor:

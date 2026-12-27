@@ -100,6 +100,17 @@ class BearerAuth(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+def managed_search_report(vault: Path, report: SearchReport) -> ManagedSearchReport:
+    readable_hits = []
+    for hit in report.hits:
+        try:
+            path = restricted_vault_path(vault, hit.path)
+        except ValueError:
+            continue
+        readable_hits.append(ManagedSearchHit(path=path, score=hit.score, snippet=hit.snippet))
+    return ManagedSearchReport(mode=report.mode, hits=readable_hits)
+
+
 def _register_search_tools(server: FastMCP, vault: Path) -> None:
     # Search, memory lookup and live diagnostics share one query slot per server.
     search_lock = asyncio.Lock()
@@ -118,8 +129,9 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
         query: Annotated[str, Field(min_length=1)],
         top_k: Annotated[int | None, Field(gt=0)] = None,
         all_paths: bool = False,
+        path: str | None = None,
     ) -> SearchReport:
-        """Search indexed notes; all_paths bypasses the configured digest filter."""
+        """Search recursively under a vault-relative directory. all_paths bypasses only the digest."""
         command = [
             sys.executable,
             "-m",
@@ -135,6 +147,8 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
             command.extend(["--top-k", str(top_k)])
         if all_paths:
             command.append("--all")
+        if path is not None:
+            command.append(f"--path={path}")
         command.extend(["--", query])
         async with query_slot():
             stdout, _ = await run_index_command(command, "search")
@@ -148,17 +162,11 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
         query: Annotated[str, Field(min_length=1)],
         top_k: Annotated[int | None, Field(gt=0)] = None,
         all_paths: bool = False,
+        path: str | None = None,
     ) -> ManagedSearchReport:
-        """Search indexed notes within the same path scope as vault_managed_read."""
-        report = await vault_search(query, top_k, all_paths)
-        readable_hits = []
-        for hit in report.hits:
-            try:
-                path = restricted_vault_path(vault, hit.path)
-            except ValueError:
-                continue
-            readable_hits.append(ManagedSearchHit(path=path, score=hit.score, snippet=hit.snippet))
-        return ManagedSearchReport(mode=report.mode, hits=readable_hits)
+        """Search a vault-relative directory recursively, restricted to vault_managed_read paths."""
+        report = await vault_search(query, top_k, all_paths, path)
+        return managed_search_report(vault, report)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     async def vault_remember(
