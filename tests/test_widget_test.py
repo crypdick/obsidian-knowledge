@@ -96,6 +96,7 @@ def test_widget_limits_and_unconfigured(widget, monkeypatch):
 @pytest.mark.parametrize(
     ("content", "status", "error"),
     [
+        (b"queue full", 429, "isolated widget renderer busy; retry shortly"),
         (b"worker traceback", 503, "unavailable"),
         (b"deadline exceeded", 504, "timed out"),
         (httpx.ReadTimeout("timeout"), 200, "timed out"),
