@@ -52,9 +52,9 @@ before retrying. Remove `client.yaml` to return to local defaults.
   papercuts and gardener commands use the corresponding MCP tools.
   Remote `read` uses checksum-verified `download_file` (6 MiB limit).
   Remote `reindex` queues `vault_search_update`; it never waits for indexing.
-  For guarded writes, multi-edit patches and new listing filters, the client
-  checks discovery before calling so an older server cannot ignore those
-  arguments. Upgrade the server before using these features.
+  For scoped searches, guarded writes, multi-edit patches and listing filters,
+  the client checks discovery before calling. If the server lacks a requested
+  parameter, the client names it and stops. Upgrade the server before retrying.
 - Setup, preference initialization, rule installation, hooks and `index-worker`
   are host operations. The MCP server always runs its query subprocesses locally.
 
