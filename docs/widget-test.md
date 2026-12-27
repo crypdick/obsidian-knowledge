@@ -51,8 +51,13 @@ The socket accepts HTTP `POST /test` with JSON `html`, `theme`, `width`,
 in a fresh Node process per request with Playwright and its matching Chromium
 channel. Pass JSON via stdin and return stdout as JSON. Limit requests to
 1 MiB, enforce a 15-second worker deadline, and reap the whole browser process
-tree on timeout. Use HTTP 504 on timeout, 503 if unavailable. The client uses
-a 20-second I/O timeout.
+tree on timeout. Use HTTP 504 on timeout and 503 if the service is unavailable.
+The client uses a 20-second I/O timeout.
+
+Run one browser at a time. Allow one additional request to wait up to
+four seconds. If that wait expires or the queue is full, the worker returns
+HTTP 429. For `isolated widget renderer busy; retry shortly`, wait and retry
+the request. Run viewport and theme checks sequentially to avoid contention.
 
 Run only in a dedicated networkless, resource-limited container as non-root,
 with no capabilities, a read-only filesystem, private temporary storage, no

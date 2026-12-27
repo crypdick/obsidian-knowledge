@@ -62,6 +62,8 @@ def _render(socket: str, payload: dict[str, Any]) -> WidgetResult:
             httpx.Client(transport=transport, trust_env=False, timeout=20) as client,
             client.stream("POST", "http://worker/test", json=payload) as response,
         ):
+            if response.status_code == 429:
+                raise ValueError("isolated widget renderer busy; retry shortly")
             if response.status_code == 504:
                 raise ValueError("widget test timed out")
             response.raise_for_status()
