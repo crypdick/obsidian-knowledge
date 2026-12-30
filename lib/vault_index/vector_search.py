@@ -2,31 +2,94 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import struct
 from collections.abc import Callable
+from pathlib import Path
 
 import aiosqlite
+from markdown_spans import markdown_text
 
+from lib.vault_index.ann import shortlist
+from lib.vault_index.excerpts import Evidence
+from lib.vault_index.models import Fusion, SearchDiagnostics
+from lib.vault_index.search_budget import measure
+from lib.vault_index.vector_mirror import MIRROR
 from obsidian_knowledge_vendor.memweave import HybridConfig
-from obsidian_knowledge_vendor.memweave.search.hybrid import merge_hybrid_results
 from obsidian_knowledge_vendor.memweave.search.keyword import KeywordSearch
 from obsidian_knowledge_vendor.memweave.search.strategy import RawSearchRow
+from obsidian_knowledge_vendor.memweave_core.ranking import fuse
+from obsidian_knowledge_vendor.memweave_core.vectors import read_vectors
 
 
 class CandidateBudgetError(RuntimeError):
     """Bounded chunk retrieval cannot establish an eligible document pool."""
 
 
+def _terms(text: str) -> set[str]:
+    return set(re.findall(r"[^\W_]{3,}", text.casefold()))
+
+
+def _title_terms(path: str, rows: tuple[RawSearchRow | None, ...]) -> set[str]:
+    # Only inspect retrieved evidence, never load extra files during ranking.
+    terms = _terms(Path(path).stem)
+    for row in rows:
+        if row is not None and "#" in row.text:
+            for heading in re.findall(r"^ {0,3}#{1,6}[ \t]+(.+)$", markdown_text(row.text), re.MULTILINE):
+                terms.update(_terms(heading))
+    return terms
+
+
 class IndexedHybridSearch:
-    """Preserve memweave's hybrid scoring without fetching every vector into SQL."""
+    """Combine the best semantic and lexical hits for each eligible note."""
 
     def __init__(
-        self, config: HybridConfig, keep: Callable[[str], bool] = lambda _path: True, *, path_prefix: str = ""
+        self,
+        config: HybridConfig,
+        keep: Callable[[str], bool] = lambda _path: True,
+        *,
+        path_prefix: str = "",
+        fusion: Fusion = "rrf",
+        vector_only: bool = False,
+        heading_boost: float = 1.0,
+        diagnostics: SearchDiagnostics | None = None,
+        evidence: Evidence | None = None,
     ):
         self.config = config
         self.keep = keep
         self.path_prefix = path_prefix
+        self.fusion = fusion
+        self.vector_only = vector_only
+        self.heading_boost = heading_boost
+        self.diagnostics = diagnostics or SearchDiagnostics()
+        self.evidence = evidence or Evidence()
+        self.boosts: dict[str, float] = {}
+        self.vector_ranks: dict[str, int] = {}
+        self.text_ranks: dict[str, int] = {}
+
+    def _fuse_notes(
+        self, vectors: list[RawSearchRow], keywords: list[RawSearchRow], query: str = ""
+    ) -> list[RawSearchRow]:
+        # NOTE: docs/CLI.md "JSON search output" documents the score components.
+        terms = _terms(query) if self.heading_boost > 1 else set()
+
+        def boost(path: str, semantic: RawSearchRow | None, lexical: RawSearchRow | None) -> float:
+            title = _title_terms(path, (semantic, lexical))
+            return 1 + (self.heading_boost - 1) * len(terms & title) / len(terms)
+
+        ranking = fuse(
+            vectors,
+            keywords,
+            keep=self.keep,
+            vector_only=self.vector_only,
+            weights=None if self.fusion == "rrf" else (self.config.vector_weight, self.config.text_weight),
+            boost=boost if terms else None,
+        )
+        self.vector_ranks = ranking.vector_ranks
+        self.text_ranks = ranking.text_ranks
+        self.boosts = ranking.boosts
+        return ranking.rows
 
     async def search(
         self,
@@ -45,7 +108,7 @@ class IndexedHybridSearch:
             except sqlite3.OperationalError as exc:
                 if "no such function" not in str(exc):
                     raise
-                return await keyword.search(db, query, None, model, limit, source_filter=source_filter)
+                raise ValueError("chunks_vec extension unavailable") from exc
             raise ValueError("VectorSearch requires a query_vec (got None)")
 
         # NOTE: docs/ARCHITECTURE.md documents the bounded candidate pool.
@@ -55,22 +118,30 @@ class IndexedHybridSearch:
         # for four chunks per document in the normal 50-document shortlist.
         pool = min(4096, max(200, limit * self.config.candidate_multiplier))
 
+        stats = self.diagnostics
+        timings = stats.timings_ms
         while True:
-            vector_rows = await self.vector_rows(db, query_vec, model, pool, source_filter, self.path_prefix)
-            keyword_rows = await keyword.search(db, query, None, model, pool, source_filter=source_filter)
+            with measure(timings, "vector"):
+                vector_rows = await self.vector_rows(
+                    db, query_vec, model, pool, source_filter, self.path_prefix, stats
+                )
+            keyword_rows = []
+            if not self.vector_only:
+                with measure(timings, "keyword"):
+                    keyword_rows = await keyword.search(
+                        db, query, None, model, pool, source_filter=source_filter
+                    )
+                stats.candidates["keyword"] = len(keyword_rows)
             # Eligibility and document identity precede both strategy and vendor
             # cutoffs. Expand only when excluded/repeated chunks consumed the pool.
-            merged = merge_hybrid_results(
-                [row for row in vector_rows if self.keep(row.path)],
-                [row for row in keyword_rows if self.keep(row.path)],
-                vector_weight=self.config.vector_weight,
-                text_weight=self.config.text_weight,
-            )
-            documents: dict[str, RawSearchRow] = {}
-            for row in merged:
-                documents.setdefault(row.path, row)
-            if len(documents) >= min(limit, 4096) or (len(vector_rows) < pool and len(keyword_rows) < pool):
-                return list(documents.values())[:limit]
+            with measure(timings, "deduplication" if self.vector_only else "fusion"):
+                documents = self._fuse_notes(vector_rows, keyword_rows, query)
+            stats.candidates.update(vector=len(vector_rows), notes=len(documents))
+            stats.pool_size = pool
+            stats.pool_saturated = len(vector_rows) == pool or len(keyword_rows) == pool
+            if len(documents) >= min(limit, 4096) or not stats.pool_saturated:
+                self.evidence.collect(vector_rows, keyword_rows)
+                return documents[:limit]
             if pool == 4096:
                 raise CandidateBudgetError("eligible document candidate budget exhausted")
             pool = min(4096, pool * 2)
@@ -83,45 +154,16 @@ class IndexedHybridSearch:
         pool: int,
         source_filter: str | None,
         path_prefix: str,
+        diagnostics: SearchDiagnostics | None = None,
     ) -> list[RawSearchRow]:
         blob = struct.pack(f"<{len(query_vec)}f", *query_vec)
-        params: list[object] = [blob, pool, model, source_filter or None, source_filter or None]
-        # Keep unscoped eligibility on the covering model index. For a subtree,
-        # SQLite otherwise prefers that same index and reads every chunk's path.
-        eligible = "SELECT id FROM chunks WHERE model = ? AND (? IS NULL OR source = ?)"
-        if path_prefix:
-            # Half-open range from "dir/" to "dir0" in SQLite's binary ordering.
-            upper = path_prefix[:-1] + chr(ord(path_prefix[-1]) + 1)
-            eligible = """
-                SELECT id FROM chunks INDEXED BY idx_chunks_path
-                WHERE model = ? AND (? IS NULL OR source = ?) AND path >= ? AND path < ?
-            """
-            params.extend([path_prefix, upper])
-        sql = f"""
-            WITH nearest AS MATERIALIZED (
-                SELECT id, distance FROM chunks_vec
-                WHERE embedding MATCH ? AND k = ?
-                  AND id IN ({eligible})
-            )
-            SELECT c.id, c.path, c.source, c.start_line, c.end_line, c.text,
-                   1 - n.distance * n.distance / 2.0 AS score
-            FROM nearest n JOIN chunks c ON c.id = n.id
-            ORDER BY score DESC
-        """  # noqa: S608 -- only fixed SQL fragments; all inputs are bound.
-        vector_rows = []
-        async with db.execute(sql, params) as cursor:
-            async for row in cursor:
-                chunk_id, path, source, start_line, end_line, text, score = row
-                vector_rows.append(
-                    RawSearchRow(
-                        chunk_id=chunk_id,
-                        path=path,
-                        source=source,
-                        start_line=start_line,
-                        end_line=end_line,
-                        text=text,
-                        score=score,
-                        vector_score=score,
-                    )
-                )
-        return vector_rows
+        mirror = MIRROR.get()
+        if mirror is not None:
+            mounted = await mirror.mount(db)
+            if diagnostics is not None:
+                stage = mirror.stage if mounted else "cache_disk"
+                diagnostics.timings_ms[stage] = mirror.elapsed
+        ids = await shortlist(db, blob, pool, model, source_filter, path_prefix)
+        if diagnostics is not None:
+            diagnostics.accelerator = "ann" if ids is not None else "exact"
+        return await read_vectors(db, blob, pool, model, source_filter, path_prefix, ids)

@@ -66,7 +66,12 @@ Search from the terminal:
 
 ```bash
 obsidian-knowledge search "topic or phrase"
+obsidian-knowledge search "topic or phrase" --explain
 ```
+
+Use [search modes](docs/CLI.md#choose-and-explain-a-search) to compare
+keyword, vector and hybrid results. `--explain` shows matching passages,
+ranking signals and retrieval times.
 
 Or ask your agent to use a skill:
 

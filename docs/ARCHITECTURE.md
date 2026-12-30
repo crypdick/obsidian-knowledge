@@ -40,7 +40,19 @@ reads the watcher lock, successful scan timestamp and queue without triggering
 maintenance. `mcp_client.py` maps parsed CLI arguments to named tools on one
 configured service; the server's own CLI subprocesses bypass client mode.
 `cli_vault.py` and `mcp_server.py` expose these operations. MCP runs search and
-live diagnostics through bounded CLI subprocesses. `mcp_garden.py` runs fixed
+live diagnostics through bounded CLI subprocesses. The [warm search
+option](MCP.md#keep-search-warm) reuses a serial child over anonymous pipes.
+`vector_mirror.py` copies sqlite-vec 0.1 storage blocks rather than decoding
+virtual rows individually. After a commit it compares compact block slot maps
+in one read snapshot and patches changed float ranges in RAM. It preserves
+physical block IDs and slot order, including gaps left by deleted blocks.
+This relies on the indexer's delete-plus-insert contract: even same-ID replacements
+get new vec0 row IDs. Do not mix in-place vector UPDATEs with slot changes;
+they leave no slot evidence. A commit with no slot changes, a schema or model
+change, or a generation swap requires a fresh copy. It checks inode and SQLite data version on the
+same monitor connection before retrieval and again after pinning the query
+snapshot. Only the query's temporary vector view changes; the real generation
+still supplies text, ANN signatures, paths and keyword matches. `mcp_garden.py` runs fixed
 gardener commands with the server's vault, without accepting arbitrary argv or
 using host writer delegation. `native_vault.py` implements app-backed
 operations for both adapters, and `obsidian_cli.py` runs the official CLI with
@@ -53,14 +65,20 @@ Obsidian owns app operations and
 link rewriting; these tools require a live app. Importing `lib` enables beartype runtime checks.
 
 `vector_search.py` registers a memweave hybrid strategy using sqlite-vec's native
-nearest-neighbor query. Memweave normalizes embeddings, so L2 candidate ordering
+nearest-neighbor query. The worker maintains an optional [ANN shortlist](ANN.md);
+the final vector ranking uses the original vectors. Memweave normalizes embeddings, so L2 candidate ordering
 matches cosine ordering; the strategy derives cosine scores from L2 distance
-without fetching vectors a second time and retains the keyword merge. Model and source filters apply before candidate selection. The first scan requests at least 200 chunks so multi-chunk notes need fewer
+without fetching vectors a second time. Each signal contributes its best
+eligible chunk per note to [hybrid ranking](configuration.md#hybrid-ranking).
+This keeps matches in different sections from competing against each other
+without counting overlapping chunks as additional evidence.
+Model and source filters apply before candidate selection. The first scan
+requests at least 200 chunks so multi-chunk notes need fewer
 repeated nearest-neighbor scans. Pools are capped at sqlite-vec's 4096-candidate ceiling; large requests never switch
 back to exhaustive JSON-vector retrieval. The strategy owns bounded expansion,
 filters digest eligibility, and deduplicates documents before returning candidates.
-Budget exhaustion degrades explicitly to keyword retrieval.
-Directory-scoped queries use the existing chunk path index to restrict nearest
+In automatic mode, budget exhaustion degrades explicitly to keyword retrieval.
+Exact directory-scoped queries use the existing chunk path index to restrict nearest
 neighbors to a literal directory prefix and apply the same prefix before the
 FTS candidate limit. Unscoped vector queries retain the covering index below.
 Schema initialization adds a covering `(model, source, id)` chunk index to both
@@ -134,7 +152,28 @@ in concurrent worktrees, set `OBSIDIAN_VAULT_ROOT` and
 `OBSIDIAN_KNOWLEDGE_CACHE_ROOT` to a throwaway vault and cache. A real vault's
 index is shared across worktrees that target it.
 
-## Bundled indexing library
+## Bundled indexing libraries
+
+[Memweave Core](https://github.com/crypdick/memweave-core) owns provider cache
+keys, query parsing, BM25 conversion, rank fusion, vector shortlisting and exact
+reranking, similarity centroids and atomic generation pointers. The application
+keeps its existing SQLite schema, generation names and embedding fingerprints:
+no rebuild is needed. Markdown chunking, heading boosts, path eligibility,
+worker scheduling and live excerpts stay in the application. The adapter uses
+the low-level core APIs, not its separate record database constructor.
+
+The core ships under `obsidian_knowledge_vendor.memweave_core`. Verify the
+pinned `REVISION` against a local checkout with
+`python scripts/vendor_core.py /path/to/memweave-core`. For updates, add
+`--update <reviewed-commit>`, review the diff and dependency constraints,
+and run the normal merge checks. Do not patch the snapshot in place.
+
+Telemetry is off by default. Set `MEMWEAVE_TELEMETRY=1` and
+`MEMWEAVE_TELEMETRY_FILE` to an absolute writable file per service for
+JSON lines instead of stderr. Only operation, component, status, duration
+and count are reported. Search counts cover retrieved candidates before
+final application filtering. The worker reports individual file changes
+and direct Ollama embedding batches. Configure your own log collector.
 
 The fixed memweave runtime is vendored under `obsidian_knowledge_vendor.memweave`
 and included in both wheels and source archives. Its source commit, license, and

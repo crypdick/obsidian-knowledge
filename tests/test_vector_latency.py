@@ -110,7 +110,8 @@ def test_populated_cache_search_uses_native_vector_search(tmp_path, monkeypatch,
         report = instance.search_report("no-keyword-match", top_k=top_k)
         assert report.mode == "hybrid"
         assert report.hits[0].path == "note-0.md"
-        assert report.hits[0].score == pytest.approx(70.0)
+        assert report.fusion == "rrf"
+        assert report.hits[0].score == pytest.approx(50.0)
     finally:
         asyncio.run(instance._store.close())
 
@@ -187,7 +188,9 @@ def test_native_search_matches_exhaustive_scores_and_filters(tmp_path, source_fi
             await connection.load_extension(sqlite_vec.loadable_path())
             args = (connection, "CardDAV", [1.0, *([0.0] * 1023)], "ollama/bge-m3", 1)
             expected = await HybridSearch().search(*args, source_filter=source_filter)
-            actual = await IndexedHybridSearch(HybridConfig()).search(*args, source_filter=source_filter)
+            actual = await IndexedHybridSearch(HybridConfig(), fusion="weighted").search(
+                *args, source_filter=source_filter
+            )
             assert [row.chunk_id for row in actual] == [row.chunk_id for row in expected]
             assert [row.score for row in actual] == pytest.approx([row.score for row in expected], abs=1e-6)
             if source_filter in {None, "sessions"}:
@@ -215,7 +218,11 @@ def test_missing_embedding_and_large_request_keep_existing_behavior(tmp_path, li
         async with aiosqlite.connect(cache / "index.sqlite") as connection:
             await connection.enable_load_extension(True)
             await connection.load_extension(sqlite_vec.loadable_path())
-            strategy = IndexedHybridSearch(HybridConfig())
+            strategy = IndexedHybridSearch(HybridConfig(), fusion="weighted")
+            row = await IndexedHybridSearch.vector_rows(
+                connection, [1.0, *([0.0] * 1023)], "ollama/bge-m3", 1, None, ""
+            )
+            assert row[0].chunk_id == "0"
             with pytest.raises(ValueError, match=r"query_vec.*None"):
                 await strategy.search(connection, "CardDAV", None, "ollama/bge-m3", limit)
             args = (connection, "CardDAV", [1.0, *([0.0] * 1023)], "ollama/bge-m3", limit)
@@ -227,7 +234,7 @@ def test_missing_embedding_and_large_request_keep_existing_behavior(tmp_path, li
     asyncio.run(retrieve())
 
 
-def test_missing_vector_extension_keeps_keyword_search(tmp_path):
+def test_missing_vector_extension_signals_caller_to_decide_fallback(tmp_path):
     from lib.vault_index.vector_search import IndexedHybridSearch
     from obsidian_knowledge_vendor.memweave import HybridConfig
 
@@ -237,8 +244,8 @@ def test_missing_vector_extension_keeps_keyword_search(tmp_path):
             await connection.execute(
                 "INSERT INTO chunks_fts VALUES ('CardDAV', '1', 'contacts.md', 'memory', 'model', 1, 1)"
             )
-            rows = await IndexedHybridSearch(HybridConfig()).search(connection, "CardDAV", None, "model", 1)
-            assert [row.path for row in rows] == ["contacts.md"]
+            with pytest.raises(ValueError, match="chunks_vec extension unavailable"):
+                await IndexedHybridSearch(HybridConfig()).search(connection, "CardDAV", None, "model", 1)
 
     asyncio.run(retrieve())
 
@@ -345,5 +352,93 @@ def test_exhausted_chunk_budget_reports_keyword_fallback_not_empty_hybrid(tmp_pa
         assert report.mode == "keyword"
         assert report.degraded_reason == "eligible document candidate budget exhausted"
         assert [hit.path for hit in report.hits] == ["eligible.md"]
+    finally:
+        asyncio.run(instance._store.close())
+
+
+def test_hybrid_rewards_evidence_across_chunks_once_per_note(tmp_path):
+    """Lexical match and best vector are in different sections of note 1."""
+    cache = tmp_path / "cache"
+    seed_cache(cache, tmp_path, count=40)
+    with closing(sqlite3.connect(cache / "index.sqlite")) as connection, connection:
+        connection.enable_load_extension(True)
+        sqlite_vec.load(connection)
+        connection.execute(
+            "UPDATE chunks_vec SET embedding = ? WHERE id = '1'",
+            (struct.pack("1024f", 0.8, 0.6, *([0.0] * 1022)),),
+        )
+        connection.execute(
+            "UPDATE chunks SET path = ?, text = 'CardDAV' WHERE id IN ('2','3')",
+            (str(tmp_path / "note-1.md"),),
+        )
+        connection.execute(
+            "INSERT INTO chunks_fts SELECT text, id, path, source, model, start_line, end_line FROM chunks"
+        )
+
+    instance = Indexer(
+        tmp_path, cache, VaultIndexConfig(default_weight=1.1, fusion="weighted"), skip_probe=True
+    )
+
+    async def embed_query(text):
+        return [1.0, *([0.0] * 1023)]
+
+    instance._store.embedding_provider.embed_query = embed_query
+    try:
+        report = instance.search_report("CardDAV", top_k=2)
+        assert report.mode == "hybrid"
+        combined, semantic = json.loads(report.model_dump_json())["hits"]
+        assert combined["path"] == "note-1.md"
+        assert combined["vector_score"] == pytest.approx(0.8)
+        assert 0.5 < combined["text_score"] < 1
+        raw = 0.7 * combined["vector_score"] + 0.3 * combined["text_score"]
+        assert combined["score"] == pytest.approx(round(raw * 100, 1) * 1.1)
+        assert semantic["path"] == "note-0.md"
+        assert "text_score" not in semantic
+        assert semantic["vector_score"] == 1
+    finally:
+        asyncio.run(instance._store.close())
+
+
+def test_rrf_uses_eligible_note_ranks_before_path_weights_and_threshold(tmp_path):
+    cache = tmp_path / "cache"
+    seed_cache(cache, tmp_path, count=5)
+    with closing(sqlite3.connect(cache / "index.sqlite")) as connection, connection:
+        connection.enable_load_extension(True)
+        sqlite_vec.load(connection)
+        for i in range(1, 5):
+            cosine = 1.0 - i * 0.1
+            connection.execute(
+                "UPDATE chunks_vec SET embedding = ? WHERE id = ?",
+                (struct.pack("1024f", cosine, math.sqrt(1 - cosine**2), *([0.0] * 1022)), str(i)),
+            )
+        connection.execute("UPDATE chunks SET path = ? WHERE id = '2'", (str(tmp_path / "note-1.md"),))
+        connection.execute("UPDATE chunks SET text = 'CardDAV' WHERE id = '0'")
+        connection.execute("UPDATE chunks SET text = 'CardDAV CardDAV' WHERE id = '3'")
+        connection.execute(
+            "INSERT INTO chunks_fts SELECT text, id, path, source, model, start_line, end_line FROM chunks ORDER BY id"
+        )
+        connection.execute(
+            "INSERT INTO chunks_fts VALUES ('CardDAV notes', 'other', ?, 'memory', 'ollama/bge-m3', 1, 1)",
+            (str(tmp_path / "other.md"),),
+        )
+
+    config = VaultIndexConfig.model_validate({"digest": {"deny_regex": ["note-0"]}, "default_weight": 1.5})
+    instance = Indexer(tmp_path, cache, config, skip_probe=True)
+
+    async def embed_query(text):
+        return [1.0, *([0.0] * 1023)]
+
+    instance._store.embedding_provider.embed_query = embed_query
+    try:
+        report = instance.search_report("CardDAV")
+        assert report.fusion == "rrf"
+        both, vector, text, last = report.hits
+        assert both.path == "note-3.md"
+        assert (both.vector_rank, both.text_rank) == (2, 1)
+        assert both.score == pytest.approx(round(50 * (61 / 62 + 1), 1) * 1.5)
+        assert (vector.vector_rank, vector.text_rank, vector.score) == (1, None, 75)
+        assert (text.vector_rank, text.text_rank) == (None, 2)
+        assert (last.vector_rank, last.text_rank) == (3, None)
+        assert instance.search_report("CardDAV", min_score=76.0).hits == [both]
     finally:
         asyncio.run(instance._store.close())

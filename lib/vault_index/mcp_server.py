@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
+from time import perf_counter
 from typing import Annotated, Literal
 from urllib.parse import quote
 
@@ -36,6 +37,8 @@ from lib.vault_index.mcp_garden import register_garden_native_tools, register_ga
 from lib.vault_index.mcp_index import (
     IndexStatus,
     IndexUpdate,
+    SearchObserver,
+    observe_search,
     read_index_status,
     refresh_index,
     run_index_command,
@@ -43,7 +46,7 @@ from lib.vault_index.mcp_index import (
 from lib.vault_index.mcp_inspect import register_inspection_tools
 from lib.vault_index.mcp_native import register_native_tools
 from lib.vault_index.mcp_preview import register_preview_tools
-from lib.vault_index.models import ManagedSearchHit, ManagedSearchReport, SearchReport
+from lib.vault_index.models import ManagedSearchHit, ManagedSearchReport, SearchMode, SearchReport
 from lib.vault_index.native_vault import restricted_vault_path, run_vault_mutation
 from lib.vault_index.search_budget import search_ttl_seconds
 from lib.vault_index.templates import create_from_template, list_templates
@@ -112,8 +115,35 @@ def managed_search_report(vault: Path, report: SearchReport) -> ManagedSearchRep
     return ManagedSearchReport(mode=report.mode, hits=readable_hits)
 
 
-def _register_search_tools(server: FastMCP, vault: Path) -> None:
+def _search_flags(
+    top_k: int | None,
+    all_paths: bool,
+    path: str | None,
+    similar: bool,
+    mode: SearchMode | None,
+    explain: bool,
+) -> list[str]:
+    command: list[str] = []
+    if top_k is not None:
+        command.extend(["--top-k", str(top_k)])
+    if all_paths:
+        command.append("--all")
+    if path is not None:
+        command.append(f"--path={path}")
+    if similar:
+        command.append("--similar")
+    if mode is not None:
+        command.append(f"--mode={mode}")
+    if explain:
+        command.append("--explain")
+    return command
+
+
+def _register_search_tools(server: FastMCP, vault: Path, observer: SearchObserver | None) -> None:
     # Search, memory lookup and live diagnostics share one query slot per server.
+    from lib.vault_index.search_worker import SearchWorker
+
+    worker = SearchWorker() if os.getenv("OBSIDIAN_KNOWLEDGE_WARM_SEARCH") == "1" else None
     search_lock = asyncio.Lock()
 
     @asynccontextmanager
@@ -131,29 +161,25 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
         top_k: Annotated[int | None, Field(gt=0)] = None,
         all_paths: bool = False,
         path: str | None = None,
+        similar: bool = False,
+        mode: SearchMode | None = None,
+        explain: bool = False,
     ) -> SearchReport:
-        """Search recursively under a vault-relative directory. all_paths bypasses only the digest."""
-        command = [
-            sys.executable,
-            "-m",
-            "lib.vault_index.cli",
-            "--local",
-            "search",
-            "--vault",
-            str(vault),
-            "--json",
-            # NOTE: docs/MCP.md's search contract keeps rebuilds outside query deadlines.
-        ]
-        if top_k is not None:
-            command.extend(["--top-k", str(top_k)])
-        if all_paths:
-            command.append("--all")
-        if path is not None:
-            command.append(f"--path={path}")
+        """Search under path. Choose mode or similar (query is a seed note path). explain adds timings and candidate limits. all_paths bypasses only the digest."""
+        command = ["--vault", str(vault), "--json"]
+        command.extend(_search_flags(top_k, all_paths, path, similar, mode, explain or observer is not None))
         command.extend(["--", query])
+        requested = perf_counter()
         async with query_slot():
-            stdout, _ = await run_index_command(command, "search")
+            acquired = perf_counter()
+            if worker is None:
+                prefix = [sys.executable, "-m", "lib.vault_index.cli", "--local", "search"]
+                stdout, _ = await run_index_command(prefix + command, "search")
+            else:
+                stdout = await worker.search(command)
+        finished = perf_counter()
         report = SearchReport.model_validate(json.loads(stdout))
+        observe_search(report, observer, explain, requested, acquired, finished)
         return report
 
     server.add_tool(vault_search, annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
@@ -227,6 +253,7 @@ def create_server(
     host: str = "127.0.0.1",
     port: int = 8000,
     allowed_hosts: list[str] | None = None,
+    search_observer: SearchObserver | None = None,
 ) -> FastMCP:
     """Create a server bound to one existing vault; clients cannot select roots."""
     vault = vault.expanduser().resolve(strict=True)
@@ -411,7 +438,7 @@ def create_server(
             ],
         )
 
-    _register_search_tools(server, vault)
+    _register_search_tools(server, vault, search_observer)
     register_native_tools(server, vault, file_lock, partial(refresh_index, vault))
     register_garden_tools(server, vault, file_lock)
     register_garden_native_tools(server, vault, file_lock)

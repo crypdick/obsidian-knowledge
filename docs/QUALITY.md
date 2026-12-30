@@ -29,6 +29,34 @@ Native-operation tests execute generated JavaScript against an app stub and
 require `node` on PATH (provided by the CI runner). They do not replace live
 Obsidian validation.
 
+## Comparing hybrid rankings offline
+
+Use a read-only SQLite snapshot of one ready generation. This proxy tests
+retrieval of another section in the same note, not relevance to user queries.
+Keep all inputs local and report only aggregate metrics.
+
+1. For every path with at least two embedded chunks of the active model, hold
+   out the chunk with the lowest ID. Use its cached embedding for vector
+   search and its first five matches of `[A-Za-z]{5,}` joined with spaces
+   for keyword search. Skip chunks without matches.
+2. Request 201 candidates per signal with `IndexedHybridSearch.vector_rows`
+   and `KeywordSearch.search`, without path filters. Drop the held-out ID
+   and keep the first 200 per signal. Leave the full index intact for BM25.
+3. Compare weighted and reciprocal rank fusion via
+   `IndexedHybridSearch._fuse_notes` before path weighting. For the historical
+   baseline, run memweave's `merge_hybrid_results` then keep the first hit
+   per path.
+4. Record the rank of the held-out path. Report hits at 1, 5 and 10 plus
+   mean reciprocal rank at 10 (average of `1 / rank`, zero for ranks outside
+   the first ten). Overlapping chunks can inflate all three methods' scores.
+
+To compare heading boosts, force exact retrieval with
+`OBSIDIAN_KNOWLEDGE_ANN=exact` and reuse the same candidate lists for each
+multiplier. Pass the query string to `_fuse_notes(vectors, keywords, query)`
+with `fusion="rrf"` and `heading_boost` set on `IndexedHybridSearch`. Compare
+against `1.0` (no boost) using the same MRR@10 and top-k metrics. Check
+top-1 losses independently: a small MRR gain can conceal first-hit regressions.
+
 ## Important limits
 
 - Strict mypy checks retain configured exceptions; passing does not mean every

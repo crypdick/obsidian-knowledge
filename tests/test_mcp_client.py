@@ -91,6 +91,15 @@ def test_remote_search(client, tmp_path, capsys):
     assert "No index worker" in output.err and "degraded" in output.err
     assert client("search", "orchids OR lilies", "--path", "field notes/", "--json", "--all") == 0
     assert [hit["path"] for hit in json.loads(capsys.readouterr().out)["hits"]] == ["field notes/lilies.md"]
+    assert client("search", "orchids", "--mode", "keyword", "--explain") == 0
+    output = capsys.readouterr()
+    assert "Mode: keyword" in output.out and "Time (ms):" in output.out
+    assert "orchid.md" in output.out and "degraded" not in output.err
+    assert client("search", "orchids", "--mode", "keyword", "--explain", "--json") == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["diagnostics"]["timings_ms"]["total"] >= 0
+    assert report["hits"][0]["excerpts"][0]["text"] == "orchids"
+    assert report["degraded_reason"] is None
     assert client("remember", "orchids") == 0
     assert "Potential homes:" in capsys.readouterr().out
     assert client("doctor", "--query", "orchids") == 0

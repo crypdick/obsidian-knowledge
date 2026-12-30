@@ -101,6 +101,35 @@ are relative to that root, regardless of the working directory. Use
 CLI and MCP writes reject `wiki/Utility/...` before creating directories.
 Existing misplaced files remain readable for recovery.
 
+### Hybrid ranking
+
+Set `vault_index.fusion` in shared preferences. Changes need no reindex.
+A remote search uses the server's settings.
+
+- `rrf` (default) uses reciprocal rank fusion. Each candidate list gives an eligible
+  note one vote based on its position, starting at 1. Each vote contributes
+  `0.5 × 61 / (60 + rank)`. This favors agreement between the two lists
+  without assuming that similarity and keyword scores have comparable scales.
+- `weighted` combines 70% cosine similarity and 30% normalized BM25.
+  Set this explicitly to retain the previous weighting scheme.
+
+Both methods use the best chunk per note for each signal. Missing signals
+contribute zero. In hybrid mode, `vault_index.heading_boost` (default `1.10`,
+minimum `1.0`) multiplies the fused score by up to that amount. Set it to
+`1.0` to disable. A note matching half the query terms receives half the
+bonus: ×1.05 by default. Each distinct case-folded alphanumeric word of at
+least three characters counts once. Matches must occur in the filename
+without extension or Markdown ATX headings (`#` through `######`) in the best
+retrieved chunk per signal. No additional files are read for ranking.
+Keyword, vector and similar-note retrieval skip heading boosts.
+
+After boosting, scores are multiplied by 100, rounded to one decimal place,
+then multiplied by the path weight before applying `min_score`. Revisit any
+threshold when switching: before heading and path weights, a top result in one list alone
+scores 50 under RRF; a top result in both scores 100. Keyword fallback and
+similar-note searches do not use this setting. Inspect the [JSON search
+report](CLI.md#json-search-output) to see the contributing signals.
+
 ### Note templates
 
 By default `templates` lists visible Markdown files under `Templates/` by

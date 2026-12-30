@@ -32,8 +32,14 @@ matches before the hybrid candidate limit.
 
 Search accepts an optional absolute monotonic deadline; the caller shares it across
 embedding and SQLite progress interruption. Read-only initialization no longer
-starts an independent fixed SQL timer.
+starts an independent fixed SQL timer. An optional `timings_ms` mapping records
+just the embedding call, excluding SQLite startup, for retrieval diagnostics.
 
 Rebuild checkpoints resume only when their serialized provider fingerprint exactly
 matches the current format. Do not restore older-target normalization; mismatches
 start a fresh rebuild.
+
+The patched fork now imports RawSearchRow, build_fts_query, bm25_rank_to_score,
+sha256_text and make_provider_key from the sibling memweave_core snapshot.
+Retain those imports instead of restoring duplicate definitions. See the
+bundled indexing libraries section in docs/ARCHITECTURE.md for the update path.

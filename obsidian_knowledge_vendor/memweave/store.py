@@ -387,6 +387,7 @@ class MemWeave:
         strategy: str | None = None,
         source_filter: str | None = None,
         deadline: float | None = None,
+        timings_ms: dict[str, float] | None = None,
         **kwargs: Any,
     ) -> list[SearchResult]:
         """Search the memory store for chunks relevant to ``query``.
@@ -418,6 +419,7 @@ class MemWeave:
 
             deadline:      Absolute monotonic deadline shared with the caller
                            across embedding and SQL; None disables SQL interruption.
+            timings_ms:    Optional output for the query embedding duration.
 
         Keyword args (forwarded to post-processors via ``**kwargs``):
             mmr_lambda (float):
@@ -480,6 +482,7 @@ class MemWeave:
             # Embed the query (may be None if vector unavailable)
             query_vec: list[float] | None = None
             if self._vector_available:
+                started = time.perf_counter()
                 try:
                     query_vec = await self.embedding_provider.embed_query(query)
                 except Exception as exc:
@@ -490,6 +493,9 @@ class MemWeave:
                         f"query embedding failed, falling back to FTS-only: {exc}",
                     )
                     logger.warning("Query embedding failed, using FTS-only: %s", exc)
+                finally:
+                    if timings_ms is not None:
+                        timings_ms["embedding"] = (time.perf_counter() - started) * 1000
 
             # Select and run the search strategy
             strategy_obj = self._get_strategy(effective_strategy)
