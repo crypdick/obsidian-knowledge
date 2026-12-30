@@ -161,7 +161,7 @@ class IndexedHybridSearch:
         if mirror is not None:
             mounted = await mirror.mount(db)
             if diagnostics is not None:
-                stage = ("cache_hit" if mirror.hit else "cache_fill") if mounted else "cache_disk"
+                stage = mirror.stage if mounted else "cache_disk"
                 diagnostics.timings_ms[stage] = mirror.elapsed
         ids = await shortlist(db, blob, pool, model, source_filter, path_prefix)
         if diagnostics is not None:

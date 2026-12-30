@@ -43,7 +43,13 @@ configured service; the server's own CLI subprocesses bypass client mode.
 live diagnostics through bounded CLI subprocesses. The [warm search
 option](MCP.md#keep-search-warm) reuses a serial child over anonymous pipes.
 `vector_mirror.py` copies sqlite-vec 0.1 storage blocks rather than decoding
-virtual rows individually. It checks inode and SQLite data version on the
+virtual rows individually. After a commit it compares compact block slot maps
+in one read snapshot and patches changed float ranges in RAM. It preserves
+physical block IDs and slot order, including gaps left by deleted blocks.
+This relies on the indexer's delete-plus-insert contract: even same-ID replacements
+get new vec0 row IDs. Do not mix in-place vector UPDATEs with slot changes;
+they leave no slot evidence. A commit with no slot changes, a schema or model
+change, or a generation swap requires a fresh copy. It checks inode and SQLite data version on the
 same monitor connection before retrieval and again after pinning the query
 snapshot. Only the query's temporary vector view changes; the real generation
 still supplies text, ANN signatures, paths and keyword matches. `mcp_garden.py` runs fixed

@@ -131,6 +131,7 @@ def observe_search(
             key: timings[key]
             for key in (
                 "cache_fill",
+                "cache_update",
                 "cache_hit",
                 "cache_disk",
                 "embedding",

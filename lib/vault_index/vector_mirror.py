@@ -27,8 +27,10 @@ class VectorMirror:
         self.connection: sqlite3.Connection | None = None
         self.identity: tuple[Path, int, int] | None = None
         self.version = -1
-        self.hit = False
+        self.stage = "cache_fill"
         self.elapsed = 0.0
+        self.signature: tuple[object, ...] = ()
+        self.width = 0
 
     def close(self) -> None:
         if self.connection is not None:
@@ -46,14 +48,18 @@ class VectorMirror:
     def prepare(self, path: Path) -> None:
         """Check before the query opens its read snapshot. Fail open to the disk index."""
         started = perf_counter()
-        self.hit = False
+        self.stage = "cache_fill"
         try:
             if self._current(path):
-                self.hit = True
+                self.stage = "cache_hit"
+                return
+            stat = path.stat()
+            identity = (path, stat.st_dev, stat.st_ino)
+            if self.connection is not None and self.identity == identity and self._refresh(self.connection):
+                self.stage = "cache_update"
                 return
             self.close()
-            stat = path.stat()
-            self.identity = (path, stat.st_dev, stat.st_ino)
+            self.identity = identity
             db = self.connection = sqlite3.connect(self.uri, uri=True)
             db.enable_load_extension(True)
             sqlite_vec.load(db)
@@ -62,14 +68,95 @@ class VectorMirror:
             with db:
                 db.execute("BEGIN")
                 self.version = db.execute("PRAGMA disk.data_version").fetchone()[0]
-                self._copy(db)
+                self.signature = self._signature(db)
+                self.width = self._copy(db)
         except (OSError, sqlite3.Error):
             self.close()
         finally:
             self.elapsed = (perf_counter() - started) * 1000
 
     @staticmethod
-    def _copy(db: sqlite3.Connection) -> None:
+    def _signature(db: sqlite3.Connection) -> tuple[object, ...]:
+        return (
+            db.execute("PRAGMA disk.schema_version").fetchone()[0],
+            db.execute("SELECT value FROM disk.meta WHERE key='memory_index_meta_v1'").fetchone(),
+            tuple(db.execute("SELECT DISTINCT model FROM disk.chunks ORDER BY model")),
+        )
+
+    def _refresh(self, db: sqlite3.Connection) -> bool:
+        with db:
+            db.execute("BEGIN")
+            version = db.execute("PRAGMA disk.data_version").fetchone()[0]
+            if self.signature != self._signature(db):
+                return False
+            self._check_size(db)
+            # The indexer deletes and reinserts even same-ID replacements. vec0
+            # allocates monotonically increasing rowids. Compare the compact slot
+            # maps, not vector payloads, across any number of intervening commits.
+            changed = db.execute(
+                """SELECT chunk_id, size, validity, rowids FROM disk.chunks_vec_chunks
+                   EXCEPT SELECT * FROM main.chunks_vec_chunks"""
+            ).fetchall()
+            removed = db.execute(
+                """SELECT chunk_id FROM main.chunks_vec_chunks
+                   EXCEPT SELECT chunk_id FROM disk.chunks_vec_chunks"""
+            ).fetchall()
+            if not changed and not removed:
+                # Unexplained commit: an out-of-band UPDATE can bypass slot allocation.
+                return False
+            for (block,) in removed:
+                db.execute("DELETE FROM main.chunks_vec_chunks WHERE chunk_id=?", (block,))
+                db.execute("DELETE FROM main.chunks_vec_vector_chunks00 WHERE rowid=?", (block,))
+            db.execute(
+                """DELETE FROM main.chunks_vec_rowids WHERE rowid IN (
+                   SELECT rowid FROM main.chunks_vec_rowids EXCEPT SELECT rowid FROM disk.chunks_vec_rowids)"""
+            )
+            for block, size, validity, slots in changed:
+                self._patch_block(db, block, slots)
+                db.execute(
+                    "INSERT OR REPLACE INTO main.chunks_vec_chunks VALUES (?,?,?,?)",
+                    (block, size, validity, slots),
+                )
+        self.version = version
+        return True
+
+    def _patch_block(self, db: sqlite3.Connection, block: int, slots: bytes) -> None:
+        previous = db.execute(
+            "SELECT rowids FROM main.chunks_vec_chunks WHERE chunk_id=?", (block,)
+        ).fetchone()
+        table = "chunks_vec_vector_chunks00"
+        if previous is None:
+            db.execute(
+                """INSERT INTO main.chunks_vec_vector_chunks00(_rowid_,rowid,vectors)
+                   SELECT _rowid_,rowid,vectors FROM disk.chunks_vec_vector_chunks00 WHERE rowid=?""",
+                (block,),
+            )
+        old = memoryview(previous[0] if previous else bytes(len(slots))).cast("q")
+        with (
+            db.blobopen(table, "vectors", block, name="disk", readonly=True) as source,
+            db.blobopen(table, "vectors", block) as target,
+        ):
+            for offset, rowid in enumerate(memoryview(slots).cast("q")):
+                if rowid == old[offset]:
+                    continue
+                if rowid:
+                    db.execute(
+                        "INSERT INTO main.chunks_vec_rowids SELECT * FROM disk.chunks_vec_rowids WHERE rowid=?",
+                        (rowid,),
+                    )
+                if previous:
+                    source.seek(offset * self.width)
+                    target.seek(offset * self.width)
+                    target.write(source.read(self.width))
+
+    @staticmethod
+    def _check_size(db: sqlite3.Connection) -> None:
+        size = db.execute("SELECT sum(length(vectors)) FROM disk.chunks_vec_vector_chunks00").fetchone()[0]
+        if not size or size > MAX_BYTES:
+            raise sqlite3.DatabaseError("vector mirror outside memory budget")
+
+    @staticmethod
+    def _copy(db: sqlite3.Connection) -> int:
         # sqlite-vec 0.1.x: copy complete storage blocks, including validity masks
         # and physical row order. Decoding each virtual row costs minutes on large
         # files. Do not execute DDL from the index or modify its shadow tables.
@@ -77,9 +164,7 @@ class VectorMirror:
         match = _LAYOUT.fullmatch(row[0]) if row else None
         if not match:
             raise sqlite3.DatabaseError("unsupported vector layout")
-        size = db.execute("SELECT sum(length(vectors)) FROM disk.chunks_vec_vector_chunks00").fetchone()[0]
-        if not size or size > MAX_BYTES:
-            raise sqlite3.DatabaseError("vector mirror outside memory budget")
+        VectorMirror._check_size(db)
         dims = int(match[1])
         db.execute(
             f"CREATE VIRTUAL TABLE chunks_vec USING vec0(id TEXT PRIMARY KEY, embedding FLOAT[{dims}])"
@@ -87,8 +172,10 @@ class VectorMirror:
         db.execute("INSERT INTO main.chunks_vec_chunks SELECT * FROM disk.chunks_vec_chunks")
         db.execute("INSERT INTO main.chunks_vec_rowids SELECT * FROM disk.chunks_vec_rowids")
         db.execute(
-            "INSERT INTO main.chunks_vec_vector_chunks00 SELECT * FROM disk.chunks_vec_vector_chunks00"
+            """INSERT INTO main.chunks_vec_vector_chunks00(_rowid_,rowid,vectors)
+               SELECT _rowid_,rowid,vectors FROM disk.chunks_vec_vector_chunks00"""
         )
+        return dims * 4
 
     async def mount(self, db: aiosqlite.Connection) -> bool:
         """Pin the real query snapshot before rechecking the same monitor connection."""

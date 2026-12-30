@@ -204,10 +204,12 @@ restart for per-request processes.
 The child reloads settings, active generation, filters and text on each request.
 It mirrors only sqlite-vec storage in RAM, up to 512 MiB of vector blocks
 plus SQLite metadata and runtime overhead. Keyword requests skip loading it.
-A committed index change or generation switch invalidates the mirror. If the
+Normal edits patch changed vector slots without reloading other vectors.
+Generation switches, schema or model changes, and commits without identifiable
+slot changes trigger a full reload. If the
 index changes during preparation, exceeds the limit, or has an unsupported
 layout, search uses the on-disk vectors. The first query after invalidation
-may take longer. With `explain=True`, `cache_fill`, `cache_hit` or `cache_disk`
+may take longer. With `explain=True`, `cache_fill`, `cache_update`, `cache_hit` or `cache_disk`
 reports preparation time outside the engine total. Cache reuse does not
 change ANN eligibility, the ranking algorithm or visibility rules.
 

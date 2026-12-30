@@ -70,7 +70,8 @@ def test_warm_reads_match_disk_and_cannot_reuse_a_stale_mirror(published, tmp_pa
         changed, stats = asyncio.run(read(published))
         assert "cache_disk" in stats and baseline[0] not in changed
         mirror.prepare(published)
-        assert asyncio.run(read(published))[0] == changed
+        refreshed, stats = asyncio.run(read(published))
+        assert refreshed == changed and "cache_update" in stats
         generation = published.parent.parent / "generation-b"
         seed_cache(generation, tmp_path, count=8)
         publish_generation(generation.parent, generation)
@@ -81,7 +82,8 @@ def test_warm_reads_match_disk_and_cannot_reuse_a_stale_mirror(published, tmp_pa
         monkeypatch.setattr(vector_mirror, "MAX_BYTES", 1)
         mirror.prepare(published)
         assert mirror.connection is None
-        assert asyncio.run(read(published))[0] == changed
+        refreshed, stats = asyncio.run(read(published))
+        assert refreshed == changed and "cache_disk" in stats
         empty = tmp_path / "empty"
         empty.touch()
         mirror.prepare(empty)
@@ -96,6 +98,73 @@ def test_warm_reads_match_disk_and_cannot_reuse_a_stale_mirror(published, tmp_pa
     finally:
         mirror.close()
         vector_mirror.MIRROR.reset(token)
+
+
+def test_incremental_mirror_matches_disk_across_block_changes(published):
+    mirror = vector_mirror.VectorMirror()
+    mirror.prepare(published)
+    original = mirror.connection
+    assert original is not None
+
+    def check():
+        mirror.prepare(published)
+        assert mirror.connection is original and mirror.stage == "cache_update"
+        for table in ("chunks_vec_chunks", "chunks_vec_rowids", "chunks_vec_vector_chunks00"):
+            rows = f"SELECT _rowid_, * FROM {{}}.{table} ORDER BY _rowid_"  # noqa: S608 -- fixed test tables.
+            assert (
+                original.execute(rows.format("main")).fetchall()
+                == original.execute(rows.format("disk")).fetchall()
+            )
+
+    try:
+        with closing(sqlite3.connect(published)) as db:
+            db.enable_load_extension(True)
+            sqlite_vec.load(db)
+            with db:
+                db.execute("DELETE FROM chunks_vec WHERE id IN ('0','2')")
+                db.execute("INSERT INTO chunks_vec VALUES ('0', zeroblob(4096))")
+            with db:
+                db.execute("INSERT INTO chunks_vec SELECT 'new', embedding FROM chunks_vec WHERE id='1'")
+            check()
+            with db:
+                db.executemany(
+                    "INSERT INTO chunks_vec VALUES (?, zeroblob(4096))", [(str(i),) for i in range(8, 1025)]
+                )
+            check()
+            with db:
+                db.execute("DELETE FROM chunks_vec WHERE id != '1024'")
+            check()
+            # A cold copy must preserve non-contiguous physical block IDs too.
+            mirror.close()
+            mirror.prepare(published)
+            assert mirror.connection.execute(
+                "SELECT embedding FROM chunks_vec WHERE id='1024'"
+            ).fetchone() == (bytes(4096),)
+    finally:
+        mirror.close()
+
+
+def test_mirror_reloads_unknown_writes_and_model_changes(published):
+    mirror = vector_mirror.VectorMirror()
+    try:
+        mirror.prepare(published)
+        with closing(sqlite3.connect(published)) as db:
+            db.enable_load_extension(True)
+            sqlite_vec.load(db)
+            with db:
+                db.execute("UPDATE chunks_vec SET embedding=zeroblob(4096) WHERE id='0'")
+            mirror.prepare(published)
+            assert mirror.stage == "cache_fill"
+            assert mirror.connection.execute("SELECT embedding FROM chunks_vec WHERE id='0'").fetchone() == (
+                bytes(4096),
+            )
+            with db:
+                db.execute("UPDATE chunks SET model='new'")
+                db.execute("DELETE FROM chunks_vec WHERE id='0'")
+            mirror.prepare(published)
+            assert mirror.connection is not None and mirror.stage == "cache_fill"
+    finally:
+        mirror.close()
 
 
 def test_pipe_is_reusable_and_does_not_dispatch_other_commands(tmp_path, published):
