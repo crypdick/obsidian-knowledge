@@ -141,6 +141,9 @@ def _search_flags(
 
 def _register_search_tools(server: FastMCP, vault: Path, observer: SearchObserver | None) -> None:
     # Search, memory lookup and live diagnostics share one query slot per server.
+    from lib.vault_index.search_worker import SearchWorker
+
+    worker = SearchWorker() if os.getenv("OBSIDIAN_KNOWLEDGE_WARM_SEARCH") == "1" else None
     search_lock = asyncio.Lock()
 
     @asynccontextmanager
@@ -163,23 +166,17 @@ def _register_search_tools(server: FastMCP, vault: Path, observer: SearchObserve
         explain: bool = False,
     ) -> SearchReport:
         """Search under path. Choose mode or similar (query is a seed note path). explain adds timings and candidate limits. all_paths bypasses only the digest."""
-        command = [
-            sys.executable,
-            "-m",
-            "lib.vault_index.cli",
-            "--local",
-            "search",
-            "--vault",
-            str(vault),
-            "--json",
-            # NOTE: docs/MCP.md's search contract keeps rebuilds outside query deadlines.
-        ]
+        command = ["--vault", str(vault), "--json"]
         command.extend(_search_flags(top_k, all_paths, path, similar, mode, explain or observer is not None))
         command.extend(["--", query])
         requested = perf_counter()
         async with query_slot():
             acquired = perf_counter()
-            stdout, _ = await run_index_command(command, "search")
+            if worker is None:
+                prefix = [sys.executable, "-m", "lib.vault_index.cli", "--local", "search"]
+                stdout, _ = await run_index_command(prefix + command, "search")
+            else:
+                stdout = await worker.search(command)
         finished = perf_counter()
         report = SearchReport.model_validate(json.loads(stdout))
         observe_search(report, observer, explain, requested, acquired, finished)

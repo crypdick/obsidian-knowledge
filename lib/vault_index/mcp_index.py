@@ -130,6 +130,9 @@ def observe_search(
         stages = {
             key: timings[key]
             for key in (
+                "cache_fill",
+                "cache_hit",
+                "cache_disk",
                 "embedding",
                 "vector",
                 "keyword",
@@ -143,7 +146,8 @@ def observe_search(
         }
         stages["queue"] = (acquired - requested) * 1000
         engine = timings.get("total", 0.0)
-        stages["process_overhead"] = max(0.0, (finished - acquired) * 1000 - engine)
+        preparation = sum(value for key, value in stages.items() if key.startswith("cache_"))
+        stages["process_overhead"] = max(0.0, (finished - acquired) * 1000 - engine - preparation)
         stages["fallback" if report.degraded_reason else report.mode + "_total"] = engine
         with contextlib.suppress(Exception):
             observer(stages)
