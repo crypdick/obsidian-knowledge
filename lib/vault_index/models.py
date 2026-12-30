@@ -49,6 +49,7 @@ class Hit(BaseModel):
     vector_score: float | None = Field(default=None, exclude_if=lambda value: value is None)
     text_score: float | None = Field(default=None, exclude_if=lambda value: value is None)
     vector_rank: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    name_rank: int | None = Field(default=None, exclude_if=lambda value: value is None)
     text_rank: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 

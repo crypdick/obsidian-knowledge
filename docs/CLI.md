@@ -265,7 +265,8 @@ Hybrid hits include `vector_score` (cosine similarity) and `text_score`
 chunks can be in different sections of the same note. Missing signals count
 as zero. The hybrid report's `fusion` field identifies the [ranking
 method](configuration.md#hybrid-ranking). With `rrf`, hits also include
-one-based `vector_rank` and `text_rank` for the signals present.
+one-based `vector_rank`, `text_rank` and `name_rank` for the signals present.
+A filename or alias match alone can return a note without a matching body passage.
 
 `score` is a ranking value, not a confidence percentage; scores from different
 retrieval modes are not directly comparable. A successful search with no matches

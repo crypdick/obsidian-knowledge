@@ -137,6 +137,7 @@ def observe_search(
                 "embedding",
                 "vector",
                 "keyword",
+                "name",
                 "fusion",
                 "filtering",
                 "excerpts",

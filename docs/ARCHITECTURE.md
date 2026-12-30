@@ -162,6 +162,13 @@ no rebuild is needed. Markdown chunking, heading boosts, path eligibility,
 worker scheduling and live excerpts stay in the application. The adapter uses
 the low-level core APIs, not its separate record database constructor.
 
+`names.py` maintains a compact `note_names` table per generation. A writer
+backfills from opening FTS chunks in one transaction; new names commit with
+their chunks, and deleting the opening chunk removes old names. Until that
+table exists, read-only RRF searches use just vector and keyword candidates.
+The name query scans normalized names, not chunk bodies or the live vault,
+and runs once even when KNN expands its pool.
+
 The core ships under `obsidian_knowledge_vendor.memweave_core`. Verify the
 pinned `REVISION` against a local checkout with
 `python scripts/vendor_core.py /path/to/memweave-core`. For updates, add
