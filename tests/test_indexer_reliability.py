@@ -19,6 +19,8 @@ from lib.vault_index import indexer
 from lib.vault_index import snippets as snippet_text
 from lib.vault_index.config import VaultIndexConfig
 from lib.vault_index.embeddings import KeywordOnlyEmbeddingProvider
+from lib.vault_index.excerpts import Evidence
+from lib.vault_index.keyword import sqlite_fts_search
 from lib.vault_index.models import Hit, IndexBusyError
 from obsidian_knowledge_vendor import memweave
 
@@ -184,7 +186,7 @@ def test_search_snippets_handle_long_missing_empty_and_traversal_files(tmp_path,
         Hit(path="missing.md", score=8, weight_applied=1),
         Hit(path="../outside.md", score=7, weight_applied=1),
     ]
-    monkeypatch.setattr(instance, "_sqlite_fts_search", lambda query, count, keep, *, path_prefix: hits)
+    monkeypatch.setattr(indexer, "sqlite_fts_search", lambda *args, **kwargs: (hits, False))
     try:
         result = instance.search("needle", top_k=10, min_score=0.0)
     finally:
@@ -202,9 +204,9 @@ def test_snippet_falls_back_to_first_line_when_query_has_no_match(tmp_path, monk
     (tmp_path / "note.md").write_text("short first line\na much longer second line")
     instance = indexer.Indexer(tmp_path, tmp_path / "cache", VaultIndexConfig(), vector_enabled=False)
     monkeypatch.setattr(
-        instance,
-        "_sqlite_fts_search",
-        lambda query, count, keep, *, path_prefix: [Hit(path="note.md", score=1, weight_applied=1)],
+        indexer,
+        "sqlite_fts_search",
+        lambda *args, **kwargs: ([Hit(path="note.md", score=1, weight_applied=1)], False),
     )
     try:
         assert instance.search("absent")[0].snippet == "short first line"
@@ -216,9 +218,9 @@ def test_snippet_falls_back_to_first_line_when_query_has_no_match(tmp_path, monk
 def test_fts_search_is_empty_without_database_and_on_invalid_database(tmp_path):
     instance = indexer.Indexer(tmp_path, tmp_path / "cache", VaultIndexConfig(), vector_enabled=False)
     try:
-        assert instance._sqlite_fts_search("query", 5) == []
+        assert sqlite_fts_search(tmp_path, instance.cache_dir, "query", 5, evidence=Evidence()) == ([], False)
         (instance.cache_dir / "index.sqlite").write_text("not sqlite")
-        assert instance._sqlite_fts_search("query", 5) == []
+        assert sqlite_fts_search(tmp_path, instance.cache_dir, "query", 5, evidence=Evidence()) == ([], False)
     finally:
         close(instance)
 
@@ -243,7 +245,7 @@ def test_invalid_fts_query_with_no_safe_terms_returns_empty(tmp_path, monkeypatc
         lambda *_args, **_kwargs: (_ for _ in ()).throw(sqlite3.DatabaseError("bad query")),
     )
     try:
-        assert instance._sqlite_fts_search("!!!", 5) == []
+        assert sqlite_fts_search(tmp_path, instance.cache_dir, "!!!", 5, evidence=Evidence()) == ([], False)
     finally:
         close(instance)
 
@@ -321,8 +323,7 @@ def test_missing_vector_table_can_fall_back_without_rebuild(tmp_path, monkeypatc
 
     instance._store.search = fail
     fallback = [Hit(path="note.md", score=1, weight_applied=1)]
-    monkeypatch.setattr(instance, "_sqlite_fts_search", lambda query, count, keep, *, path_prefix: fallback)
-    monkeypatch.setattr(instance, "_with_snippets", lambda hits, query: hits)
+    monkeypatch.setattr(indexer, "sqlite_fts_search", lambda *args, **kwargs: (fallback, False))
     try:
         assert instance.search("query") == fallback
     finally:
@@ -337,8 +338,7 @@ def test_query_embedding_failure_falls_back_to_keyword_search(tmp_path, monkeypa
 
     instance._store.search = fail
     fallback = [Hit(path="note.md", score=1, weight_applied=1)]
-    monkeypatch.setattr(instance, "_sqlite_fts_search", lambda query, count, keep, *, path_prefix: fallback)
-    monkeypatch.setattr(instance, "_with_snippets", lambda hits, query: hits)
+    monkeypatch.setattr(indexer, "sqlite_fts_search", lambda *args, **kwargs: (fallback, False))
     try:
         assert instance.search("/data/Videos/Movies") == fallback
     finally:

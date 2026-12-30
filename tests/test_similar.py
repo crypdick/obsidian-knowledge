@@ -42,7 +42,7 @@ def notes(tmp_path, monkeypatch):
         ):
             path = tmp_path / f"{name}.md"
             path.write_text(name)
-            db.execute("UPDATE chunks SET path = ? WHERE id = ?", (str(path), str(i)))
+            db.execute("UPDATE chunks SET path = ?, text = ? WHERE id = ?", (str(path), name, str(i)))
             db.execute(
                 "UPDATE chunks_vec SET embedding = ? WHERE id = ?",
                 (struct.pack("<1024f", x, y, *([0.0] * 1022)), str(i)),
@@ -54,9 +54,18 @@ def notes(tmp_path, monkeypatch):
 def test_related_mcp_offline(tmp_path, notes):
     async def exercise():
         server = create_server(tmp_path)
-        result = await server.call_tool("vault_search", {"query": "seed.md", "similar": True, "path": "wiki"})
+        result = await server.call_tool(
+            "vault_search", {"query": "seed.md", "similar": True, "path": "wiki", "explain": True}
+        )
         assert result[1]["mode"] == "similar"
+        details = result[1]["diagnostics"]
+        assert details["accelerator"] == "exact"
+        assert not details["pool_saturated"]
+        assert details["candidates"] == {"vector": 3, "notes": 2}
+        assert {"centroid", "filtering", "vector", "excerpts", "total"} == details["timings_ms"].keys()
         hits = result[1]["hits"]
+        (first,) = hits[0]["excerpts"]
+        assert first["text"] == "wiki/close" and first["vector_score"] == pytest.approx(0.9899495)
         assert [h["path"] for h in hits] == ["wiki/close.md", "wiki/other.md"]
         assert [h["score"] for h in hits] == [99.0, 70.7]
 

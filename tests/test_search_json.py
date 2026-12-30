@@ -148,7 +148,7 @@ def test_search_json_stdout_is_one_document(keyword_index, monkeypatch, capsys, 
     assert "search ranking degraded" in output.err
     if query == "orchids":
         assert report["hits"][0]["path"] == "wiki/orchid.md"
-        assert set(report["hits"][0]) == {"path", "score", "weight_applied", "snippet"}
+        assert set(report["hits"][0]) == {"path", "score", "weight_applied", "snippet", "excerpts"}
     else:
         assert report["hits"] == []
 
