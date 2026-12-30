@@ -38,3 +38,8 @@ just the embedding call, excluding SQLite startup, for retrieval diagnostics.
 Rebuild checkpoints resume only when their serialized provider fingerprint exactly
 matches the current format. Do not restore older-target normalization; mismatches
 start a fresh rebuild.
+
+The patched fork now imports RawSearchRow, build_fts_query, bm25_rank_to_score,
+sha256_text and make_provider_key from the sibling memweave_core snapshot.
+Retain those imports instead of restoring duplicate definitions. See the
+bundled indexing libraries section in docs/ARCHITECTURE.md for the update path.

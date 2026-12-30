@@ -7,6 +7,8 @@ The search itself uses SQLite FTS5's native ``bm25()`` function and
 
 from __future__ import annotations
 
+from obsidian_knowledge_vendor.memweave_core.primitives import build_fts_query as build_fts_query, bm25_rank_to_score as bm25_rank_to_score
+
 import re
 
 import aiosqlite
@@ -561,82 +563,6 @@ _TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 
 
 # ── Public helpers ────────────────────────────────────────────────────────────
-
-
-def build_fts_query(raw: str) -> str | None:
-    """Convert a raw user query string into a safe FTS5 MATCH expression.
-
-    Algorithm:
-    1. Tokenize ``raw`` with a Unicode-aware word regex (letters, digits,
-       underscores).  Hyphens, spaces, and punctuation act as separators.
-    2. Strip any embedded double-quote characters from each token (FTS5
-       uses ``"..."`` for phrase queries — leaving quotes in would break the
-       MATCH expression).
-    3. Wrap each token in double quotes.
-    4. Join with `` AND `` so all tokens must appear in matching chunks.
-    5. Return ``None`` if the query yields no tokens (e.g. pure punctuation).
-
-    Args:
-        raw: Arbitrary user input, e.g. ``"which database did we pick?"``.
-
-    Returns:
-        FTS5 MATCH string, e.g. ``'"which" AND "database" AND "did" AND "we" AND "pick"'``,
-        or ``None`` if no tokens were found.
-
-    Examples::
-
-        build_fts_query("hello world")
-        # → '"hello" AND "world"'
-
-        build_fts_query("FOO_bar baz-1")
-        # → '"FOO_bar" AND "baz" AND "1"'
-
-        build_fts_query("???")
-        # → None
-    """
-    tokens = [t.strip() for t in _TOKEN_RE.findall(raw) if t.strip()]
-    if not tokens:
-        return None
-    # Strip double quotes to avoid breaking FTS5 phrase syntax
-    quoted = [f'"{t.replace(chr(34), "")}"' for t in tokens]
-    return " AND ".join(quoted)
-
-
-def bm25_rank_to_score(rank: float) -> float:
-    """Convert an FTS5 BM25 rank to a normalized relevance score in [0, 1].
-
-    FTS5's ``bm25()`` function returns **negative** values for matches — a more
-    negative rank means a *better* match (higher relevance).  Zero or positive
-    values indicate no match or very weak relevance.
-
-    Conversion formula:
-    - Non-finite (NaN / ±Inf): return near-zero fallback ``1 / (1 + 999)``.
-    - rank < 0 (relevant match):  ``(-rank) / (1 + (-rank))``
-      → monotonically increases toward 1 as relevance grows.
-    - rank ≥ 0 (no match / weak): ``1 / (1 + rank)``
-      → monotonically decreases toward 0.
-
-    Args:
-        rank: Raw ``bm25(table)`` value from SQLite.
-
-    Returns:
-        Normalized score in (0, 1].
-
-    Examples::
-
-        bm25_rank_to_score(-4.2)   # → ~0.808  (strong match)
-        bm25_rank_to_score(-0.5)   # → ~0.333  (weak match)
-        bm25_rank_to_score(0.0)    # → 1.0     (neutral — returns 1/(1+0))
-        bm25_rank_to_score(float("nan"))  # → ~0.001
-    """
-    import math
-
-    if not math.isfinite(rank):
-        return 1.0 / (1.0 + 999.0)
-    if rank < 0:
-        relevance = -rank
-        return relevance / (1.0 + relevance)
-    return 1.0 / (1.0 + rank)
 
 
 def is_stop_word(token: str) -> bool:

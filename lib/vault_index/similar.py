@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import math
 import sqlite3
-import struct
 import time
 from pathlib import Path
 
@@ -21,26 +20,8 @@ from lib.vault_index.indexer import search_path_prefix
 from lib.vault_index.models import Hit, SearchDiagnostics, SearchReport
 from lib.vault_index.search_budget import COMMAND_DEADLINE, measure
 from lib.vault_index.vector_search import IndexedHybridSearch
-
-
-async def _centroid(db: aiosqlite.Connection, seed: Path, model: str) -> list[float]:
-    """Average unit chunk vectors, then normalize for the cosine KNN query."""
-    total: list[float] = []
-    async with db.execute(
-        """SELECT v.embedding FROM chunks c JOIN chunks_vec v ON v.id = c.id
-           WHERE c.path = ? AND c.model = ?""",
-        (str(seed), model),
-    ) as rows:
-        async for (blob,) in rows:
-            values = struct.unpack(f"<{len(blob) // 4}f", blob)
-            if not total:
-                total = [0.0] * len(values)
-            for i, value in enumerate(values):
-                total[i] += value
-    norm = math.hypot(*total)
-    if not norm or not math.isfinite(norm):
-        raise ValueError("note has no usable indexed vector")
-    return [value / norm for value in total]
+from obsidian_knowledge_vendor.memweave_core.telemetry import observe
+from obsidian_knowledge_vendor.memweave_core.vectors import centroid
 
 
 async def _neighbors(
@@ -56,7 +37,7 @@ async def _neighbors(
     model = embedding_settings()[0]
     timings = details.timings_ms
     with measure(timings, "centroid"):
-        vector = await _centroid(db, seed, model)
+        vector = await centroid(db, str(seed), model)
     target = min(4096, max(50, config.top_k * 5))
     pool = min(4096, max(200, target))
     while True:
@@ -123,7 +104,9 @@ def similar_notes(
             return await _neighbors(db, vault, vault / relative, prefix, config, all_paths, evidence, details)
 
     try:
-        candidates = asyncio.run(read())
+        with observe("search") as measurement:
+            candidates = asyncio.run(read())
+            measurement.count = len(candidates)
     except sqlite3.Error as exc:
         raise ValueError(f"similar note lookup failed: {exc}") from exc
     with measure(details.timings_ms, "filtering"):

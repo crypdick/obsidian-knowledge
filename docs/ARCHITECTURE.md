@@ -140,7 +140,28 @@ in concurrent worktrees, set `OBSIDIAN_VAULT_ROOT` and
 `OBSIDIAN_KNOWLEDGE_CACHE_ROOT` to a throwaway vault and cache. A real vault's
 index is shared across worktrees that target it.
 
-## Bundled indexing library
+## Bundled indexing libraries
+
+[Memweave Core](https://github.com/crypdick/memweave-core) owns provider cache
+keys, query parsing, BM25 conversion, rank fusion, vector shortlisting and exact
+reranking, similarity centroids and atomic generation pointers. The application
+keeps its existing SQLite schema, generation names and embedding fingerprints:
+no rebuild is needed. Markdown chunking, heading boosts, path eligibility,
+worker scheduling and live excerpts stay in the application. The adapter uses
+the low-level core APIs, not its separate record database constructor.
+
+The core ships under `obsidian_knowledge_vendor.memweave_core`. Verify the
+pinned `REVISION` against a local checkout with
+`python scripts/vendor_core.py /path/to/memweave-core`. For updates, add
+`--update <reviewed-commit>`, review the diff and dependency constraints,
+and run the normal merge checks. Do not patch the snapshot in place.
+
+Telemetry is off by default. Set `MEMWEAVE_TELEMETRY=1` and
+`MEMWEAVE_TELEMETRY_FILE` to an absolute writable file per service for
+JSON lines instead of stderr. Only operation, component, status, duration
+and count are reported. Search counts cover retrieved candidates before
+final application filtering. The worker reports individual file changes
+and direct Ollama embedding batches. Configure your own log collector.
 
 The fixed memweave runtime is vendored under `obsidian_knowledge_vendor.memweave`
 and included in both wheels and source archives. Its source commit, license, and

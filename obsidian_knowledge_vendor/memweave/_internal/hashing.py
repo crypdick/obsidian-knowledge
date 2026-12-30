@@ -8,6 +8,8 @@ run_with_concurrency.
 
 from __future__ import annotations
 
+from obsidian_knowledge_vendor.memweave_core.primitives import make_provider_key as make_provider_key, sha256_text as sha256_text
+
 import asyncio
 import hashlib
 from pathlib import Path
@@ -40,28 +42,6 @@ def sha256_file(path: Path) -> str:
         while chunk := f.read(8192):
             h.update(chunk)
     return h.hexdigest()
-
-
-def sha256_text(text: str) -> str:
-    """Compute the SHA-256 hex digest of a UTF-8 string.
-
-    Used for:
-    - Embedding cache keys (hash of chunk text before API call)
-    - Deriving chunk IDs via ``make_chunk_id``
-    - Provider config keys via ``make_provider_key``
-
-    Args:
-        text: UTF-8 string to hash.
-
-    Returns:
-        64-character lowercase hex string.
-
-    Example::
-
-        key = sha256_text("The meeting notes from yesterday...")
-        # "7e3b9a..."
-    """
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -120,39 +100,6 @@ def make_chunk_id(
         # Stable across runs: same inputs → same ID
     """
     key = f"{source}:{path}:{start_line}:{end_line}:{content_hash}:{model}"
-    return sha256_text(key)
-
-
-def make_provider_key(
-    provider: str,
-    model: str,
-    api_base: str | None,
-) -> str:
-    """Generate a provider config fingerprint for the embedding cache.
-
-    The embedding cache is keyed by (provider, model, provider_key, text_hash).
-    ``provider_key`` ensures that two different configurations of the same model
-    are treated as separate cache namespaces and their vectors never collide.
-
-    Args:
-        provider:   Provider identifier, e.g. ``"litellm"``.
-        model:      Model name, e.g. ``"text-embedding-3-small"``.
-        api_base:   Custom API base URL, or ``None`` for the default endpoint.
-
-    Returns:
-        64-character lowercase hex string.
-
-    Example::
-
-        # Default endpoint
-        key1 = make_provider_key("litellm", "text-embedding-3-small", None)
-
-        # Local Ollama endpoint — different key, separate cache namespace
-        key2 = make_provider_key("litellm", "nomic-embed-text", "http://localhost:11434")
-
-        assert key1 != key2
-    """
-    key = f"{provider}:{model}:{api_base or ''}"
     return sha256_text(key)
 
 

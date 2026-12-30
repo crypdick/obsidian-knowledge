@@ -1,6 +1,7 @@
 """Stored-vector retrieval through the real SQLite extension and CLI."""
 
 import asyncio
+import json
 import sqlite3
 import struct
 from contextlib import closing
@@ -153,3 +154,13 @@ def test_cold_scan_uses_whole_command_deadline(tmp_path, monkeypatch):
         assert run().hits[0].path == "note-1.md"
     with search_budget.command_deadline(3), pytest.raises(ValueError, match="interrupted"):
         run()
+
+
+def test_related_telemetry_excludes_source_content(tmp_path, notes, monkeypatch):
+    events = tmp_path / "events.jsonl"
+    monkeypatch.setenv("MEMWEAVE_TELEMETRY", "1")
+    monkeypatch.setenv("MEMWEAVE_TELEMETRY_FILE", str(events))
+    similar_notes(tmp_path, notes, VaultIndexConfig(), "seed.md", top_k=5, all_paths=True, path=None)
+    event = json.loads(events.read_text())
+    assert event.pop("duration_ms") >= 0
+    assert event == {"component": "memweave", "operation": "search", "count": 3, "status": "ok"}
