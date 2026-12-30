@@ -68,8 +68,8 @@ class VectorMirror:
             with db:
                 db.execute("BEGIN")
                 self.version = db.execute("PRAGMA disk.data_version").fetchone()[0]
-                self.signature = self._signature(db)
                 self.width = self._copy(db)
+                self.signature = self._signature(db)
         except (OSError, sqlite3.Error):
             self.close()
         finally:
