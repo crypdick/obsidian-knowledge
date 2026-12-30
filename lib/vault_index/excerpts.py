@@ -29,8 +29,19 @@ class Evidence:
                 if len(groups[row.path]) < MAX_EXCERPTS:
                     groups[row.path].append(row)
 
-    def record(self, path: str, start_line: int, end_line: int, text: str, *, text_score: float) -> None:
+    def record(
+        self,
+        path: str,
+        start_line: int,
+        end_line: int,
+        text: str,
+        *,
+        text_score: float,
+        prioritize: bool = False,
+    ) -> None:
         """Collect streaming FTS matches without retaining every matching chunk."""
+        if prioritize:
+            self._text[path].clear()
         if len(self._text[path]) < MAX_EXCERPTS:
             self._text[path].append(
                 RawSearchRow(

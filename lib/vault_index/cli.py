@@ -590,7 +590,9 @@ def run_retrieval_command(args: argparse.Namespace) -> int:
         )
         result.warnings = read_freshness(vault).warnings
         return render_search(args, result)
-    idx = Indexer(vault_root=vault, cache_dir=cache, config=cfg, vector_enabled=mode != "keyword")
+    idx = Indexer(
+        vault_root=vault, cache_dir=cache, config=cfg, vector_enabled=mode not in ("keyword", "identifier")
+    )
     if args.cmd == "doctor":
         code, report = run_search_doctor(
             vault=vault,
@@ -715,7 +717,7 @@ def build_parser() -> argparse.ArgumentParser:
     modes.add_argument(
         "--mode",
         choices=get_args(SearchMode),
-        help="Force retrieval mode; only auto permits keyword fallback",
+        help="Force retrieval mode; identifier requires one literal key, auto allows keyword fallback",
     )
     p_search.add_argument(
         "--explain",

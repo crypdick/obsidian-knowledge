@@ -21,6 +21,7 @@ def sqlite_fts_search(
     *,
     path_prefix: str = "",
     evidence: Evidence,
+    identifier: re.Pattern[str] | None = None,
 ) -> tuple[list[Hit], bool]:
     """Return unique eligible notes and whether the candidate pool filled."""
     database = cache / "index.sqlite"
@@ -45,18 +46,29 @@ def sqlite_fts_search(
                 if not Path(path).is_relative_to(vault):
                     continue
                 rel = Path(path).relative_to(vault).as_posix()
-                if not keep(rel):
+                if not keep(rel) or (identifier is not None and not identifier.search(text)):
                     continue
-                evidence.record(path, start, end, text, text_score=score)
+                evidence.record(
+                    path,
+                    start,
+                    end,
+                    text,
+                    text_score=score,
+                    prioritize=identifier is not None and rel not in hits,
+                )
                 if rel not in hits:
-                    hits[rel] = Hit(path=rel, score=round(score, 1))
+                    hits[rel] = Hit(
+                        path=rel,
+                        score=100.0 if identifier else round(score, 1),
+                        identifier_match=identifier is not None,
+                    )
                     if len(hits) == candidate_count:
                         break
         return list(hits.values()), len(hits) == candidate_count
 
     # Try full FTS syntax first; retry malformed input as literal terms.
     literal = " OR ".join(f'"{term}"' for term in re.findall(r"[\w-]+", query))
-    for expr in (query, literal):
+    for expr in (f'"{query}"',) if identifier else (query, literal):
         if not expr:
             continue
         try:
@@ -64,4 +76,6 @@ def sqlite_fts_search(
         except sqlite3.DatabaseError as exc:
             if "database is locked" in str(exc).lower():
                 raise IndexBusyError(f"vault index is busy: {exc}") from exc
+            if identifier:
+                raise
     return [], False

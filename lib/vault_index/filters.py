@@ -74,7 +74,7 @@ def apply_filters(
             best[h.path] = h
     weighted = list(best.values())
 
-    weighted.sort(key=lambda h: h.score, reverse=True)
+    weighted.sort(key=lambda h: (h.identifier_match, h.score), reverse=True)
 
     if config.min_score is not None:
         weighted = [h for h in weighted if h.score >= config.min_score]

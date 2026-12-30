@@ -165,7 +165,7 @@ def _register_search_tools(server: FastMCP, vault: Path, observer: SearchObserve
         mode: SearchMode | None = None,
         explain: bool = False,
     ) -> SearchReport:
-        """Search under path. Choose mode or similar (query is a seed note path). explain adds timings and candidate limits. all_paths bypasses only the digest."""
+        """Search under path. Use mode=identifier for one exact key without related hits, or similar for a seed note path. explain adds timings and candidate limits. all_paths bypasses only the digest."""
         command = ["--vault", str(vault), "--json"]
         command.extend(_search_flags(top_k, all_paths, path, similar, mode, explain or observer is not None))
         command.extend(["--", query])

@@ -81,7 +81,7 @@ def serve(source: BinaryIO, output: BinaryIO) -> None:
                     search_ttl(ttl),
                     command_deadline(ttl),
                 ):
-                    if args.mode != "keyword":
+                    if args.mode not in ("keyword", "identifier"):
                         cache = active_cache(default_cache_dir(Path(args.vault)))
                         if cache is not None:
                             mirror.prepare(cache / "index.sqlite")
