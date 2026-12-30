@@ -9,7 +9,7 @@ dependencies = [
     # Runtime requirements of the bundled memweave package; see obsidian_knowledge_vendor/memweave/VENDORED.md.
     "aiofiles>=23.0.0",
     "numpy>=1.24.0",
-    "sqlite-vec>=0.1.0",
+    "sqlite-vec>=0.1.6,<0.2",
     "watchfiles>=0.20.0",
     "click>=8.0",
     # Older LiteLLM releases pinned tokenizers builds that fail on Python 3.14.

@@ -1792,7 +1792,7 @@ requires-dist = [
     { name = "pydantic-core", specifier = ">=2" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "quickjs-ng", specifier = ">=0.18.0.2" },
-    { name = "sqlite-vec", specifier = ">=0.1.0" },
+    { name = "sqlite-vec", specifier = ">=0.1.6,<0.2" },
     { name = "starlette", specifier = ">=0.47" },
     { name = "uvicorn", specifier = ">=0.35" },
     { name = "watchfiles", specifier = ">=0.20.0" },

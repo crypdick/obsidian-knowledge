@@ -7,41 +7,12 @@ hybrid) conform to, plus the data types that flow between them.
 
 from __future__ import annotations
 
+from obsidian_knowledge_vendor.memweave_core.primitives import RawSearchRow as RawSearchRow
+
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 import aiosqlite
-
-
-@dataclass(frozen=True, slots=True)
-class RawSearchRow:
-    """A single row returned from a search backend before score merging.
-
-    Both VectorSearch and KeywordSearch return lists of these. The hybrid
-    layer merges them by ``chunk_id``.
-
-    Attributes:
-        chunk_id:    SHA-256 chunk identifier (primary key in ``chunks`` table).
-        path:        Repo-relative file path, e.g. ``"memory/2026-03-01.md"``.
-        source:      ``"memory"`` or ``"sessions"``.
-        start_line:  1-indexed first line of the chunk in the source file.
-        end_line:    1-indexed last line of the chunk.
-        text:        Raw chunk text (used as snippet before truncation).
-        score:       Relevance score in [0, 1].  Vector uses cosine similarity
-                     converted from distance; keyword uses BM25-derived score.
-        vector_score: Score contribution from vector search (None if keyword-only).
-        text_score:   Score contribution from keyword search (None if vector-only).
-    """
-
-    chunk_id: str
-    path: str
-    source: str
-    start_line: int
-    end_line: int
-    text: str
-    score: float
-    vector_score: float | None = None
-    text_score: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

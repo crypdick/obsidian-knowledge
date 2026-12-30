@@ -16,6 +16,7 @@ from obsidian_knowledge_vendor.memweave import EmbeddingConfig
 from obsidian_knowledge_vendor.memweave.embedding.provider import EmbeddingProvider, LiteLLMEmbeddingProvider
 from obsidian_knowledge_vendor.memweave.embedding.vectors import normalize_embedding
 from obsidian_knowledge_vendor.memweave.exceptions import EmbeddingError
+from obsidian_knowledge_vendor.memweave_core.telemetry import observe
 
 DEFAULT_EMBEDDING_API_BASE = "http://127.0.0.1:11434"
 PROBE_TIMEOUT_S = 1.5
@@ -77,7 +78,8 @@ class OllamaEmbeddingProvider:
             start = 0
             while start < len(texts):
                 batch = texts[start : start + self._batch_size]
-                embeddings.extend(await self._embed_batch(client, url, batch))
+                with observe("embed", len(batch)):
+                    embeddings.extend(await self._embed_batch(client, url, batch))
                 start += len(batch)
         return embeddings
 

@@ -76,6 +76,7 @@ from lib.vault_index.search_budget import measure, semantic_deadline
 from lib.vault_index.vector_search import CandidateBudgetError, IndexedHybridSearch
 from obsidian_knowledge_vendor import memweave
 from obsidian_knowledge_vendor.memweave.embedding.checkpoint import EmbeddingProgress
+from obsidian_knowledge_vendor.memweave_core.telemetry import observe
 
 # Local embeddings do not need a public model-pricing download. LiteLLM reads
 # this at its first lazy import; preserve an explicit operator override.
@@ -333,10 +334,14 @@ class Indexer:
         try:
             with index_lock(self.cache_dir, exclusive=True, blocking=False):
                 if indexable(self.vault_root, relative, self.config):
-                    result = await self._store.add(path, force=True, embedding_progress=embedding_progress)
+                    with observe("upsert", 1):
+                        result = await self._store.add(
+                            path, force=True, embedding_progress=embedding_progress
+                        )
                     stats = SyncStats(result.files_indexed, result.files_skipped, 0)
                 else:
-                    stats = SyncStats(0, 0, int(await self._store.remove(path)))
+                    with observe("delete", 1):
+                        stats = SyncStats(0, 0, int(await self._store.remove(path)))
                 self._write_fingerprint(indexed=1)
                 return stats
         finally:
@@ -386,7 +391,10 @@ class Indexer:
                 finally:
                     await self._store.close()
 
-            return asyncio.run(bounded_search())
+            with observe("search") as measurement:
+                rows = asyncio.run(bounded_search())
+                measurement.count = len(rows)
+                return rows
         except (sqlite3.OperationalError, memweave.StorageError) as exc:
             if "database is locked" in str(exc).lower():
                 raise IndexBusyError(f"vault index is busy: {exc}") from exc

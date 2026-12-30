@@ -6,7 +6,6 @@ import re
 import sqlite3
 import struct
 from collections.abc import Callable
-from dataclasses import replace
 from pathlib import Path
 
 import aiosqlite
@@ -19,16 +18,12 @@ from lib.vault_index.search_budget import measure
 from obsidian_knowledge_vendor.memweave import HybridConfig
 from obsidian_knowledge_vendor.memweave.search.keyword import KeywordSearch
 from obsidian_knowledge_vendor.memweave.search.strategy import RawSearchRow
+from obsidian_knowledge_vendor.memweave_core.ranking import fuse
+from obsidian_knowledge_vendor.memweave_core.vectors import read_vectors
 
 
 class CandidateBudgetError(RuntimeError):
     """Bounded chunk retrieval cannot establish an eligible document pool."""
-
-
-def _rrf(rank: int | None) -> float:
-    # NOTE: docs/configuration.md describes normalization and min_score.
-    # Each list contributes at most half, with RRF smoothing constant 60.
-    return 0.0 if rank is None else 0.5 * 61 / (60 + rank)
 
 
 def _terms(text: str) -> set[str]:
@@ -76,40 +71,24 @@ class IndexedHybridSearch:
         self, vectors: list[RawSearchRow], keywords: list[RawSearchRow], query: str = ""
     ) -> list[RawSearchRow]:
         # NOTE: docs/CLI.md "JSON search output" documents the score components.
-        # Both lists arrive best-first. Repeated chunks must neither vote
-        # twice nor prevent a match in another paragraph contributing.
-        def best(rows: list[RawSearchRow]) -> dict[str, RawSearchRow]:
-            notes: dict[str, RawSearchRow] = {}
-            for row in rows:
-                if self.keep(row.path):
-                    notes.setdefault(row.path, row)
-            return notes
-
-        semantic = best(vectors)
-        if self.vector_only:
-            self.vector_ranks = {path: rank for rank, path in enumerate(semantic, 1)}
-            return list(semantic.values())
-        lexical = best(keywords)
         terms = _terms(query) if self.heading_boost > 1 else set()
-        if self.fusion == "rrf":
-            self.vector_ranks = {path: rank for rank, path in enumerate(semantic, 1)}
-            self.text_ranks = {path: rank for rank, path in enumerate(lexical, 1)}
-        fused = []
-        for path, row in (semantic | lexical).items():
-            vector_score = semantic[path].score if path in semantic else None
-            text_score = lexical[path].score if path in lexical else None
-            if self.fusion == "rrf":
-                score = _rrf(self.vector_ranks.get(path)) + _rrf(self.text_ranks.get(path))
-            else:
-                score = self.config.vector_weight * (vector_score or 0.0) + self.config.text_weight * (
-                    text_score or 0.0
-                )
-            if terms:
-                title = _title_terms(path, (semantic.get(path), lexical.get(path)))
-                self.boosts[path] = 1 + (self.heading_boost - 1) * len(terms & title) / len(terms)
-                score *= self.boosts[path]
-            fused.append(replace(row, score=score, vector_score=vector_score, text_score=text_score))
-        return sorted(fused, key=lambda row: row.score, reverse=True)
+
+        def boost(path: str, semantic: RawSearchRow | None, lexical: RawSearchRow | None) -> float:
+            title = _title_terms(path, (semantic, lexical))
+            return 1 + (self.heading_boost - 1) * len(terms & title) / len(terms)
+
+        ranking = fuse(
+            vectors,
+            keywords,
+            keep=self.keep,
+            vector_only=self.vector_only,
+            weights=None if self.fusion == "rrf" else (self.config.vector_weight, self.config.text_weight),
+            boost=boost if terms else None,
+        )
+        self.vector_ranks = ranking.vector_ranks
+        self.text_ranks = ranking.text_ranks
+        self.boosts = ranking.boosts
+        return ranking.rows
 
     async def search(
         self,
@@ -177,49 +156,7 @@ class IndexedHybridSearch:
         diagnostics: SearchDiagnostics | None = None,
     ) -> list[RawSearchRow]:
         blob = struct.pack(f"<{len(query_vec)}f", *query_vec)
-        params: list[object] = [blob, pool, model, source_filter or None, source_filter or None]
-        # Keep unscoped eligibility on the covering model index. For a subtree,
-        # SQLite otherwise prefers that same index and reads every chunk's path.
-        eligible = "SELECT id FROM chunks WHERE model = ? AND (? IS NULL OR source = ?)"
-        if path_prefix:
-            # Half-open range from "dir/" to "dir0" in SQLite's binary ordering.
-            upper = path_prefix[:-1] + chr(ord(path_prefix[-1]) + 1)
-            eligible = """
-                SELECT id FROM chunks INDEXED BY idx_chunks_path
-                WHERE model = ? AND (? IS NULL OR source = ?) AND path >= ? AND path < ?
-            """
-            params.extend([path_prefix, upper])
         ids = await shortlist(db, blob, pool, model, source_filter, path_prefix)
         if diagnostics is not None:
             diagnostics.accelerator = "ann" if ids is not None else "exact"
-        if ids is not None:
-            eligible = "SELECT value FROM json_each(?)"
-            params = [blob, pool, ids]
-        sql = f"""
-            WITH nearest AS MATERIALIZED (
-                SELECT id, distance FROM chunks_vec
-                WHERE embedding MATCH ? AND k = ?
-                  AND id IN ({eligible})
-            )
-            SELECT c.id, c.path, c.source, c.start_line, c.end_line, c.text,
-                   1 - n.distance * n.distance / 2.0 AS score
-            FROM nearest n JOIN chunks c ON c.id = n.id
-            ORDER BY score DESC
-        """  # noqa: S608 -- only fixed SQL fragments; all inputs are bound.
-        vector_rows = []
-        async with db.execute(sql, params) as cursor:
-            async for row in cursor:
-                chunk_id, path, source, start_line, end_line, text, score = row
-                vector_rows.append(
-                    RawSearchRow(
-                        chunk_id=chunk_id,
-                        path=path,
-                        source=source,
-                        start_line=start_line,
-                        end_line=end_line,
-                        text=text,
-                        score=score,
-                        vector_score=score,
-                    )
-                )
-        return vector_rows
+        return await read_vectors(db, blob, pool, model, source_filter, path_prefix, ids)
