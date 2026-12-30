@@ -17,7 +17,7 @@ import traceback
 from collections.abc import Iterator
 from pathlib import Path
 from types import FrameType
-from typing import Annotated, Any
+from typing import Annotated, Any, get_args
 
 import yaml
 from pydantic import BaseModel, Field, TypeAdapter
@@ -29,7 +29,7 @@ from lib.vault_index.cache_paths import default_cache_dir
 from lib.vault_index.cli_vault import add_vault_commands, render_listing, run_vault_command
 from lib.vault_index.freshness import read_freshness
 from lib.vault_index.index_generations import active_cache
-from lib.vault_index.models import Hit, IndexBusyError, SearchReport
+from lib.vault_index.models import Hit, IndexBusyError, SearchMode, SearchReport
 from lib.vault_index.registration import existing_vault, register_vault
 from lib.vault_index.search_budget import command_deadline
 from lib.vault_index.search_budget import search_ttl_seconds as search_ttl_seconds
@@ -574,7 +574,7 @@ def run_retrieval_command(args: argparse.Namespace) -> int:
     if cache is None:
         raise ValueError("vault index absent; run obsidian-knowledge reindex")
     explain = bool(getattr(args, "explain", False))
-    mode = getattr(args, "mode", None) or "auto"
+    mode: SearchMode = getattr(args, "mode", None) or "auto"
     if getattr(args, "similar", False):
         from lib.vault_index.similar import similar_notes
 
@@ -714,7 +714,7 @@ def build_parser() -> argparse.ArgumentParser:
     modes = p_search.add_mutually_exclusive_group()
     modes.add_argument(
         "--mode",
-        choices=("auto", "keyword", "vector", "hybrid"),
+        choices=get_args(SearchMode),
         help="Force retrieval mode; only auto permits keyword fallback",
     )
     p_search.add_argument(
