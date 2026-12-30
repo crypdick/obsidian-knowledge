@@ -5,11 +5,11 @@ from __future__ import annotations
 import sqlite3
 import struct
 from collections.abc import Callable
+from dataclasses import replace
 
 import aiosqlite
 
 from obsidian_knowledge_vendor.memweave import HybridConfig
-from obsidian_knowledge_vendor.memweave.search.hybrid import merge_hybrid_results
 from obsidian_knowledge_vendor.memweave.search.keyword import KeywordSearch
 from obsidian_knowledge_vendor.memweave.search.strategy import RawSearchRow
 
@@ -19,7 +19,7 @@ class CandidateBudgetError(RuntimeError):
 
 
 class IndexedHybridSearch:
-    """Preserve memweave's hybrid scoring without fetching every vector into SQL."""
+    """Combine the best semantic and lexical hits for each eligible note."""
 
     def __init__(
         self, config: HybridConfig, keep: Callable[[str], bool] = lambda _path: True, *, path_prefix: str = ""
@@ -27,6 +27,29 @@ class IndexedHybridSearch:
         self.config = config
         self.keep = keep
         self.path_prefix = path_prefix
+
+    def _fuse_notes(self, vectors: list[RawSearchRow], keywords: list[RawSearchRow]) -> list[RawSearchRow]:
+        # NOTE: docs/CLI.md "JSON search output" documents the score components.
+        # Both lists arrive best-first. Repeated chunks must neither vote
+        # twice nor prevent a match in another paragraph contributing.
+        def best(rows: list[RawSearchRow]) -> dict[str, RawSearchRow]:
+            notes: dict[str, RawSearchRow] = {}
+            for row in rows:
+                if self.keep(row.path):
+                    notes.setdefault(row.path, row)
+            return notes
+
+        semantic = best(vectors)
+        lexical = best(keywords)
+        fused = []
+        for path, row in (semantic | lexical).items():
+            vector_score = semantic[path].score if path in semantic else None
+            text_score = lexical[path].score if path in lexical else None
+            score = self.config.vector_weight * (vector_score or 0.0) + self.config.text_weight * (
+                text_score or 0.0
+            )
+            fused.append(replace(row, score=score, vector_score=vector_score, text_score=text_score))
+        return sorted(fused, key=lambda row: row.score, reverse=True)
 
     async def search(
         self,
@@ -60,17 +83,9 @@ class IndexedHybridSearch:
             keyword_rows = await keyword.search(db, query, None, model, pool, source_filter=source_filter)
             # Eligibility and document identity precede both strategy and vendor
             # cutoffs. Expand only when excluded/repeated chunks consumed the pool.
-            merged = merge_hybrid_results(
-                [row for row in vector_rows if self.keep(row.path)],
-                [row for row in keyword_rows if self.keep(row.path)],
-                vector_weight=self.config.vector_weight,
-                text_weight=self.config.text_weight,
-            )
-            documents: dict[str, RawSearchRow] = {}
-            for row in merged:
-                documents.setdefault(row.path, row)
+            documents = self._fuse_notes(vector_rows, keyword_rows)
             if len(documents) >= min(limit, 4096) or (len(vector_rows) < pool and len(keyword_rows) < pool):
-                return list(documents.values())[:limit]
+                return documents[:limit]
             if pool == 4096:
                 raise CandidateBudgetError("eligible document candidate budget exhausted")
             pool = min(4096, pool * 2)

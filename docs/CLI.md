@@ -83,6 +83,7 @@ Use these commands to configure, search, and maintain the vault:
 | `reindex [--force] [--path PATH] [--timeout-seconds N]` | Queue coalesced work when the worker runs (`--force` requests a new generation). Otherwise, drain the same queue and generation lifecycle in the foreground, with progress on interactive stderr. Index changed files and remove stale index entries. Keyword-only indexes receive a replacement vector generation when embeddings return. `--force` reprocesses unchanged files too. `--path` (repeatable) updates only the named vault-relative files or folders: notes present are indexed, and entries at or under a path that no longer exists (or is now excluded) are removed, so passing both the old and new path records a move without re-embedding. It exits 3 when the index is not ready, the embedder is unavailable, or another index operation holds the lock. Does not delete vault notes. |
 | `index-worker [--quiet-seconds N] [--scan-seconds N]` | Watch edits, coalesce work, cancel superseded indexing, and reconcile periodically. Defaults: 30 and 3600 seconds. |
 | `search QUERY [--path DIR] [--top-k N] [--all] [--json]` | Print ranked paths and snippets, or a JSON search report. `--all` bypasses the digest filter, not the indexing exclusions. |
+| `search --similar NOTE [--path DIR] [--top-k N] [--all] [--json]` | Find related notes using [cached vectors](MCP.md#tools). Pass a vault-relative Markdown path. Requires a ready vector index, not a live embedding service. |
 | `remember TEXT [--top-k N] [--all]` | Print scored candidate homes; does not save the memory. |
 | `papercut DESCRIPTION` | Append avoidable or fixable workflow friction to the repository's vault log, or the global log if no repository is identified. |
 | `doctor [--query TEXT] [--top-k N] [--digest-only]` | Report index rows, semantic availability, and sample retrieval results. Repeat `--query` for multiple checks. |
@@ -224,13 +225,19 @@ Successful searches write one JSON object to stdout:
 ```
 
 `mode` reports the retrieval used for this query: `hybrid` combines keyword and
-vector retrieval; `keyword` uses only the keyword index. `degraded_reason` is
-`null` for hybrid retrieval. For keyword retrieval, it describes the unavailable
+vector retrieval; `keyword` uses only the keyword index; `similar` finds neighbors
+of an indexed note. `degraded_reason` is `null` for hybrid and similar retrieval. For keyword retrieval, it describes the unavailable
 embedding service, query embedding, or vector index. An explicitly disabled
 vector provider reports `disabled-by-caller`. Reason text is diagnostic;
 branch on `mode`, not its wording.
 
 Hits use the same filters, weights, snippets, and ordering as text output.
+Hybrid hits include `vector_score` (cosine similarity) and `text_score`
+(normalized BM25) when each signal contributed a candidate. The two best
+chunks can be in different sections of the same note. Missing signals count
+as zero. The combined score uses 70% vector and 30% text, scaled by 100,
+rounded to one decimal place, then multiplied by `weight_applied`.
+
 `score` is a ranking value, not a confidence percentage; scores from different
 retrieval modes are not directly comparable. A successful search with no matches
 returns `"hits": []` and still includes the retrieval mode and reason.

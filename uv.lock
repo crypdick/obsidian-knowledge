@@ -1788,7 +1788,7 @@ requires-dist = [
     { name = "mcp", specifier = ">=1.26,<2" },
     { name = "numpy", specifier = ">=1.24.0" },
     { name = "platformdirs", specifier = ">=4.9.6" },
-    { name = "pydantic", specifier = ">=2.0" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "pydantic-core", specifier = ">=2" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "quickjs-ng", specifier = ">=0.18.0.2" },

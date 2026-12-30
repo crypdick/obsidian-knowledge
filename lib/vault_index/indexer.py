@@ -534,7 +534,15 @@ class Indexer:
             if "chunks_vec" in str(exc):
                 return keyword_report("vector index unavailable")
             raise
-        hits = [Hit(path=self._abs_to_rel(r.path), score=_rescale(r.score), weight_applied=1.0) for r in raw]
+        hits = [
+            Hit(
+                path=self._abs_to_rel(r.path),
+                score=_rescale(r.score),
+                vector_score=r.vector_score,
+                text_score=r.text_score,
+            )
+            for r in raw
+        ]
 
         return SearchReport(
             mode="hybrid", degraded_reason=None, hits=self._with_snippets(filtered(hits), query)

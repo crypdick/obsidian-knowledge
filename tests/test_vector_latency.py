@@ -347,3 +347,44 @@ def test_exhausted_chunk_budget_reports_keyword_fallback_not_empty_hybrid(tmp_pa
         assert [hit.path for hit in report.hits] == ["eligible.md"]
     finally:
         asyncio.run(instance._store.close())
+
+
+def test_hybrid_rewards_evidence_across_chunks_once_per_note(tmp_path):
+    """Lexical match and best vector are in different sections of note 1."""
+    cache = tmp_path / "cache"
+    seed_cache(cache, tmp_path, count=40)
+    with closing(sqlite3.connect(cache / "index.sqlite")) as connection, connection:
+        connection.enable_load_extension(True)
+        sqlite_vec.load(connection)
+        connection.execute(
+            "UPDATE chunks_vec SET embedding = ? WHERE id = '1'",
+            (struct.pack("1024f", 0.8, 0.6, *([0.0] * 1022)),),
+        )
+        connection.execute(
+            "UPDATE chunks SET path = ?, text = 'CardDAV' WHERE id IN ('2','3')",
+            (str(tmp_path / "note-1.md"),),
+        )
+        connection.execute(
+            "INSERT INTO chunks_fts SELECT text, id, path, source, model, start_line, end_line FROM chunks"
+        )
+
+    instance = Indexer(tmp_path, cache, VaultIndexConfig(default_weight=1.1), skip_probe=True)
+
+    async def embed_query(text):
+        return [1.0, *([0.0] * 1023)]
+
+    instance._store.embedding_provider.embed_query = embed_query
+    try:
+        report = instance.search_report("CardDAV", top_k=2)
+        assert report.mode == "hybrid"
+        combined, semantic = json.loads(report.model_dump_json())["hits"]
+        assert combined["path"] == "note-1.md"
+        assert combined["vector_score"] == pytest.approx(0.8)
+        assert 0.5 < combined["text_score"] < 1
+        raw = 0.7 * combined["vector_score"] + 0.3 * combined["text_score"]
+        assert combined["score"] == pytest.approx(round(raw * 100, 1) * 1.1)
+        assert semantic["path"] == "note-0.md"
+        assert "text_score" not in semantic
+        assert semantic["vector_score"] == 1
+    finally:
+        asyncio.run(instance._store.close())

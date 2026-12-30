@@ -25,13 +25,15 @@ class Hit(BaseModel):
     score: float
     weight_applied: float = 1.0
     snippet: str = ""
+    vector_score: float | None = Field(default=None, exclude_if=lambda value: value is None)
+    text_score: float | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class SearchReport(BaseModel):
     """Hits and the retrieval mode used for one query."""
 
     # NOTE: docs/CLI.md "JSON search output" defines this stdout contract.
-    mode: Literal["keyword", "hybrid"]
+    mode: Literal["keyword", "hybrid", "similar"]
     degraded_reason: str | None
     hits: list[Hit]
     # Keyword results only: matching indexed notes hidden by the digest filter
@@ -49,5 +51,5 @@ class ManagedSearchHit(BaseModel):
 class ManagedSearchReport(BaseModel):
     """Only readable hits, without index diagnostics or hidden hit counts."""
 
-    mode: Literal["keyword", "hybrid"]
+    mode: Literal["keyword", "hybrid", "similar"]
     hits: list[ManagedSearchHit]

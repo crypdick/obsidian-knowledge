@@ -64,13 +64,7 @@ def apply_filters(
     weighted: list[Hit] = []
     for h in hits:
         w = score_path(h.path, config)
-        weighted.append(
-            Hit(
-                path=h.path,
-                score=h.score * w,
-                weight_applied=w,
-            )
-        )
+        weighted.append(h.model_copy(update={"score": h.score * w, "weight_applied": w}))
 
     # Dedup by path — keep highest-scoring chunk per path so a note with
     # multiple matching paragraphs doesn't crowd out other results.
