@@ -109,7 +109,7 @@ async def invoke(config: ClientConfig, tool: str, params: dict[str, Any], second
             await session.initialize()
             # Older servers may ignore unknown arguments, including stale-write guards.
             extensions = {
-                "vault_search": {"path"},
+                "vault_search": {"path", "similar"},
                 "vault_write": {"expected_sha256"},
                 "vault_patch": {"edits"},
                 "vault_list": {"entry_type", "include", "exclude"},

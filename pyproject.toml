@@ -4,7 +4,7 @@ version = "3.30.55"
 description = "Obsidian vault knowledge integration for Claude Code and Codex"
 requires-python = ">=3.12"
 dependencies = [
-    "pydantic>=2.0",
+    "pydantic>=2.12",
     "pyyaml>=6.0",
     # Runtime requirements of the bundled memweave package; see obsidian_knowledge_vendor/memweave/VENDORED.md.
     "aiofiles>=23.0.0",
