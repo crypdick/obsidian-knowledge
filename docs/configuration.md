@@ -114,9 +114,18 @@ A remote search uses the server's settings.
   Set this explicitly to retain the previous weighting scheme.
 
 Both methods use the best chunk per note for each signal. Missing signals
-contribute zero. Scores are multiplied by 100, rounded to one decimal place,
+contribute zero. In hybrid mode, `vault_index.heading_boost` (default `1.10`,
+minimum `1.0`) multiplies the fused score by up to that amount. Set it to
+`1.0` to disable. A note matching half the query terms receives half the
+bonus: ×1.05 by default. Each distinct case-folded alphanumeric word of at
+least three characters counts once. Matches must occur in the filename
+without extension or Markdown ATX headings (`#` through `######`) in the best
+retrieved chunk per signal. No additional files are read for ranking.
+Keyword, vector and similar-note retrieval skip heading boosts.
+
+After boosting, scores are multiplied by 100, rounded to one decimal place,
 then multiplied by the path weight before applying `min_score`. Revisit any
-threshold when switching: before path weights, a top result in one list alone
+threshold when switching: before heading and path weights, a top result in one list alone
 scores 50 under RRF; a top result in both scores 100. Keyword fallback and
 similar-note searches do not use this setting. Inspect the [JSON search
 report](CLI.md#json-search-output) to see the contributing signals.

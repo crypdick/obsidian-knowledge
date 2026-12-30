@@ -43,7 +43,7 @@ from lib.vault_index.mcp_index import (
 from lib.vault_index.mcp_inspect import register_inspection_tools
 from lib.vault_index.mcp_native import register_native_tools
 from lib.vault_index.mcp_preview import register_preview_tools
-from lib.vault_index.models import ManagedSearchHit, ManagedSearchReport, SearchReport
+from lib.vault_index.models import ManagedSearchHit, ManagedSearchReport, SearchMode, SearchReport
 from lib.vault_index.native_vault import restricted_vault_path, run_vault_mutation
 from lib.vault_index.search_budget import search_ttl_seconds
 from lib.vault_index.templates import create_from_template, list_templates
@@ -112,6 +112,30 @@ def managed_search_report(vault: Path, report: SearchReport) -> ManagedSearchRep
     return ManagedSearchReport(mode=report.mode, hits=readable_hits)
 
 
+def _search_flags(
+    top_k: int | None,
+    all_paths: bool,
+    path: str | None,
+    similar: bool,
+    mode: SearchMode | None,
+    explain: bool,
+) -> list[str]:
+    command: list[str] = []
+    if top_k is not None:
+        command.extend(["--top-k", str(top_k)])
+    if all_paths:
+        command.append("--all")
+    if path is not None:
+        command.append(f"--path={path}")
+    if similar:
+        command.append("--similar")
+    if mode is not None:
+        command.append(f"--mode={mode}")
+    if explain:
+        command.append("--explain")
+    return command
+
+
 def _register_search_tools(server: FastMCP, vault: Path) -> None:
     # Search, memory lookup and live diagnostics share one query slot per server.
     search_lock = asyncio.Lock()
@@ -132,8 +156,10 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
         all_paths: bool = False,
         path: str | None = None,
         similar: bool = False,
+        mode: SearchMode | None = None,
+        explain: bool = False,
     ) -> SearchReport:
-        """Search under path. similar treats query as a vault-relative seed note. all_paths bypasses only the digest."""
+        """Search under path. Choose mode or similar (query is a seed note path). explain adds timings and candidate limits. all_paths bypasses only the digest."""
         command = [
             sys.executable,
             "-m",
@@ -145,14 +171,7 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
             "--json",
             # NOTE: docs/MCP.md's search contract keeps rebuilds outside query deadlines.
         ]
-        if top_k is not None:
-            command.extend(["--top-k", str(top_k)])
-        if all_paths:
-            command.append("--all")
-        if path is not None:
-            command.append(f"--path={path}")
-        if similar:
-            command.append("--similar")
+        command.extend(_search_flags(top_k, all_paths, path, similar, mode, explain))
         command.extend(["--", query])
         async with query_slot():
             stdout, _ = await run_index_command(command, "search")

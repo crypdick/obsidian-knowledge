@@ -32,7 +32,8 @@ matches before the hybrid candidate limit.
 
 Search accepts an optional absolute monotonic deadline; the caller shares it across
 embedding and SQLite progress interruption. Read-only initialization no longer
-starts an independent fixed SQL timer.
+starts an independent fixed SQL timer. An optional `timings_ms` mapping records
+just the embedding call, excluding SQLite startup, for retrieval diagnostics.
 
 Rebuild checkpoints resume only when their serialized provider fingerprint exactly
 matches the current format. Do not restore older-target normalization; mismatches

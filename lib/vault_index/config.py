@@ -49,6 +49,7 @@ class VaultIndexConfig(BaseModel):
     top_k: Annotated[int, Field(strict=True, gt=0)] = 5
     min_score: FiniteFloat | None = None
     fusion: Fusion = "rrf"
+    heading_boost: Annotated[FiniteFloat, Field(ge=1)] = 1.1
 
 
 def load_config(yaml_path: Path | None = None) -> VaultIndexConfig:

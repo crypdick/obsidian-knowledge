@@ -50,6 +50,13 @@ Keep all inputs local and report only aggregate metrics.
    mean reciprocal rank at 10 (average of `1 / rank`, zero for ranks outside
    the first ten). Overlapping chunks can inflate all three methods' scores.
 
+To compare heading boosts, force exact retrieval with
+`OBSIDIAN_KNOWLEDGE_ANN=exact` and reuse the same candidate lists for each
+multiplier. Pass the query string to `_fuse_notes(vectors, keywords, query)`
+with `fusion="rrf"` and `heading_boost` set on `IndexedHybridSearch`. Compare
+against `1.0` (no boost) using the same MRR@10 and top-k metrics. Check
+top-1 losses independently: a small MRR gain can conceal first-hit regressions.
+
 ## Important limits
 
 - Strict mypy checks retain configured exceptions; passing does not mean every

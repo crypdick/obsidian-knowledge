@@ -13,6 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+SearchMode = Literal["auto", "keyword", "vector", "hybrid"]
 Fusion = Literal["weighted", "rrf"]
 
 Progress = Callable[[int, int], None]
@@ -22,11 +23,29 @@ class IndexBusyError(RuntimeError):
     """Raised when another process is using this vault index."""
 
 
+class Excerpt(BaseModel):
+    start_line: int
+    end_line: int
+    text: str
+    vector_score: float | None = None
+    text_score: float | None = None
+
+
+class SearchDiagnostics(BaseModel):
+    timings_ms: dict[str, float] = Field(default_factory=dict)
+    pool_size: int = 0
+    candidates: dict[str, int] = Field(default_factory=dict)
+    pool_saturated: bool = False
+    accelerator: str = "exact"
+
+
 class Hit(BaseModel):
     path: str
     score: float
     weight_applied: float = 1.0
     snippet: str = ""
+    excerpts: list[Excerpt] = Field(default_factory=list, exclude_if=lambda value: not value)
+    heading_boost: float = Field(default=1.0, exclude_if=lambda value: value == 1.0)
     vector_score: float | None = Field(default=None, exclude_if=lambda value: value is None)
     text_score: float | None = Field(default=None, exclude_if=lambda value: value is None)
     vector_rank: int | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -37,7 +56,8 @@ class SearchReport(BaseModel):
     """Hits and the retrieval mode used for one query."""
 
     # NOTE: docs/CLI.md "JSON search output" defines this stdout contract.
-    mode: Literal["keyword", "hybrid", "similar"]
+    mode: Literal["keyword", "hybrid", "vector", "similar"]
+    diagnostics: SearchDiagnostics | None = Field(default=None, exclude_if=lambda value: value is None)
     fusion: Fusion | None = Field(default=None, exclude_if=lambda value: value is None)
     degraded_reason: str | None
     hits: list[Hit]
@@ -56,5 +76,5 @@ class ManagedSearchHit(BaseModel):
 class ManagedSearchReport(BaseModel):
     """Only readable hits, without index diagnostics or hidden hit counts."""
 
-    mode: Literal["keyword", "hybrid", "similar"]
+    mode: Literal["keyword", "hybrid", "vector", "similar"]
     hits: list[ManagedSearchHit]

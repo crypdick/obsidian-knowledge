@@ -219,6 +219,10 @@ def test_missing_embedding_and_large_request_keep_existing_behavior(tmp_path, li
             await connection.enable_load_extension(True)
             await connection.load_extension(sqlite_vec.loadable_path())
             strategy = IndexedHybridSearch(HybridConfig(), fusion="weighted")
+            row = await IndexedHybridSearch.vector_rows(
+                connection, [1.0, *([0.0] * 1023)], "ollama/bge-m3", 1, None, ""
+            )
+            assert row[0].chunk_id == "0"
             with pytest.raises(ValueError, match=r"query_vec.*None"):
                 await strategy.search(connection, "CardDAV", None, "ollama/bge-m3", limit)
             args = (connection, "CardDAV", [1.0, *([0.0] * 1023)], "ollama/bge-m3", limit)
@@ -230,7 +234,7 @@ def test_missing_embedding_and_large_request_keep_existing_behavior(tmp_path, li
     asyncio.run(retrieve())
 
 
-def test_missing_vector_extension_keeps_keyword_search(tmp_path):
+def test_missing_vector_extension_signals_caller_to_decide_fallback(tmp_path):
     from lib.vault_index.vector_search import IndexedHybridSearch
     from obsidian_knowledge_vendor.memweave import HybridConfig
 
@@ -240,8 +244,8 @@ def test_missing_vector_extension_keeps_keyword_search(tmp_path):
             await connection.execute(
                 "INSERT INTO chunks_fts VALUES ('CardDAV', '1', 'contacts.md', 'memory', 'model', 1, 1)"
             )
-            rows = await IndexedHybridSearch(HybridConfig()).search(connection, "CardDAV", None, "model", 1)
-            assert [row.path for row in rows] == ["contacts.md"]
+            with pytest.raises(ValueError, match="chunks_vec extension unavailable"):
+                await IndexedHybridSearch(HybridConfig()).search(connection, "CardDAV", None, "model", 1)
 
     asyncio.run(retrieve())
 

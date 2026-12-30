@@ -56,7 +56,7 @@ def test_requested_count_controls_shared_deadline_not_expanded_candidates(tmp_pa
     instance.vector_issue = None
     captured = {}
 
-    async def search(query, **kwargs):
+    async def search(query, *, timings_ms, **kwargs):
         captured.update(kwargs)
         return []
 

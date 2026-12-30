@@ -14,6 +14,7 @@ from pathlib import Path
 import httpx
 from watchfiles import Change, awatch
 
+from lib.vault_index.ann import refresh_ann
 from lib.vault_index.cache_paths import default_cache_dir
 from lib.vault_index.config import VaultIndexConfig, load_config
 from lib.vault_index.dirty_paths import DirtyPaths
@@ -127,6 +128,7 @@ class IndexWorker:
                 assert published is not None
                 self.target = published
         self.initial_scan = False
+        self.ann_pending = False
 
     def prepare_rebuild(self) -> bool:
         """Select the unpublished generation and require its missing work."""
@@ -194,6 +196,7 @@ class IndexWorker:
             await asyncio.sleep(0)
         if readable:
             (self.cache / "last-scan").touch()
+        self.ann_pending = True
         self.initial_scan = True
         return readable
 
@@ -233,6 +236,17 @@ class IndexWorker:
             raise IndexBusyError(instance.vector_status)
         return await instance.index_settled_path(relative, embedding_progress=self.embedding_progress)
 
+    async def settle(self) -> None:
+        """Publish completed rebuilds, then refresh optional acceleration."""
+        if self.building and self.initial_scan and self.queue.pending_count() == 0:
+            if not (self.target / "index.sqlite").exists():
+                await Indexer(self.vault, self.target, self.config, skip_probe=True).initialize_empty()
+            publish_generation(self.cache, self.target)
+            self.building = False
+        if self.ann_pending and not self.building:
+            await asyncio.to_thread(refresh_ann, self.target)
+            self.ann_pending = False
+
     async def process_next(self, *, retry_errors: bool = True) -> bool:
         config = load_config()
         if config.index != self.config.index:
@@ -241,11 +255,7 @@ class IndexWorker:
             self.config = config
         selected = self.queue.ready()
         if selected is None:
-            if self.building and self.initial_scan and self.queue.pending_count() == 0:
-                if not (self.target / "index.sqlite").exists():
-                    await Indexer(self.vault, self.target, self.config, skip_probe=True).initialize_empty()
-                publish_generation(self.cache, self.target)
-                self.building = False
+            await self.settle()
             return False
         relative, revision = selected
         if relative in {"@scan", "@rebuild"}:
@@ -275,6 +285,7 @@ class IndexWorker:
                         await task
                     return True
             result = await task
+            self.ann_pending = True
             self.stats.indexed += result.indexed
             self.stats.skipped += result.skipped
             self.stats.deleted += result.deleted

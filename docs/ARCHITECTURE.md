@@ -53,7 +53,8 @@ Obsidian owns app operations and
 link rewriting; these tools require a live app. Importing `lib` enables beartype runtime checks.
 
 `vector_search.py` registers a memweave hybrid strategy using sqlite-vec's native
-nearest-neighbor query. Memweave normalizes embeddings, so L2 candidate ordering
+nearest-neighbor query. The worker maintains an optional [ANN shortlist](ANN.md);
+the final vector ranking uses the original vectors. Memweave normalizes embeddings, so L2 candidate ordering
 matches cosine ordering; the strategy derives cosine scores from L2 distance
 without fetching vectors a second time. Each signal contributes its best
 eligible chunk per note to [hybrid ranking](configuration.md#hybrid-ranking).
@@ -64,8 +65,8 @@ requests at least 200 chunks so multi-chunk notes need fewer
 repeated nearest-neighbor scans. Pools are capped at sqlite-vec's 4096-candidate ceiling; large requests never switch
 back to exhaustive JSON-vector retrieval. The strategy owns bounded expansion,
 filters digest eligibility, and deduplicates documents before returning candidates.
-Budget exhaustion degrades explicitly to keyword retrieval.
-Directory-scoped queries use the existing chunk path index to restrict nearest
+In automatic mode, budget exhaustion degrades explicitly to keyword retrieval.
+Exact directory-scoped queries use the existing chunk path index to restrict nearest
 neighbors to a literal directory prefix and apply the same prefix before the
 FTS candidate limit. Unscoped vector queries retain the covering index below.
 Schema initialization adds a covering `(model, source, id)` chunk index to both

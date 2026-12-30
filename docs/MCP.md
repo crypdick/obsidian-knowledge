@@ -38,10 +38,15 @@ running a foreground rebuild. Local reads stream bytes to stdout; MCP delivers
 binary files as embedded resources.
 
 
-- `vault_search(query, top_k=None, all_paths=False, path=None, similar=False)` returns a structured search
+- `vault_search(query, top_k=None, all_paths=False, path=None, similar=False, mode=None, explain=False)` returns a structured search
   report with `mode`, `degraded_reason`, `warnings`, and scored `hits`. `top_k` must be
   positive. `path` limits retrieval and hidden counts to a vault-relative directory
   and its subdirectories. `all_paths` bypasses the digest filter, not `path` or index exclusions.
+  Use [search modes](CLI.md#choose-and-explain-a-search) `auto` (default),
+  `keyword`, `vector` or `hybrid`, or omit `mode` for a similar-note query.
+  Pass `explain=True` for [diagnostics](CLI.md#json-search-output), including
+  candidate saturation and retrieval timings. Hits can include up to five
+  matching excerpts even without diagnostics.
   With `similar=True`, pass an indexed vault-relative Markdown note as `query`.
   For example, `obsidian-knowledge search --similar wiki/orchid.md --path wiki`
   finds related notes without contacting the embedding service. The seed can
@@ -52,7 +57,7 @@ binary files as embedded resources.
   searching for the filename. The keyword fallback below applies to text queries.
   An empty keyword result reports `outside_digest_matches`, the number of other
   indexed notes that match; retry with `all_paths=True` to see them.
-  Queries never launch repairs or wait for indexing. Missing vectors or slow
+  Queries never launch repairs or wait for indexing. In automatic mode, missing vectors or slow
   semantic retrieval return committed keyword results with an explicit degraded
   reason. Active indexing does not disable hybrid retrieval: searches use the
   last committed SQLite snapshot without acquiring the application writer lock.

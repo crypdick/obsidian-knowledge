@@ -573,15 +573,24 @@ def run_retrieval_command(args: argparse.Namespace) -> int:
     cache = active_cache(default_cache_dir(vault))
     if cache is None:
         raise ValueError("vault index absent; run obsidian-knowledge reindex")
+    explain = bool(getattr(args, "explain", False))
+    mode = getattr(args, "mode", None) or "auto"
     if getattr(args, "similar", False):
         from lib.vault_index.similar import similar_notes
 
         result = similar_notes(
-            vault, cache, cfg, args.query, top_k=args.top_k, path=args.path, all_paths=args.all
+            vault,
+            cache,
+            cfg,
+            args.query,
+            top_k=args.top_k,
+            path=args.path,
+            all_paths=args.all,
+            explain=explain,
         )
         result.warnings = read_freshness(vault).warnings
         return render_search(args, result)
-    idx = Indexer(vault_root=vault, cache_dir=cache, config=cfg)
+    idx = Indexer(vault_root=vault, cache_dir=cache, config=cfg, vector_enabled=mode != "keyword")
     if args.cmd == "doctor":
         code, report = run_search_doctor(
             vault=vault,
@@ -594,7 +603,7 @@ def run_retrieval_command(args: argparse.Namespace) -> int:
         )
         print(report)
         return code
-    if not idx.vector_enabled:
+    if not idx.vector_enabled and mode == "auto":
         print(f"# search ranking degraded ({idx.vector_status})", file=sys.stderr)
     query = args.query if args.cmd == "search" else args.memory
     result = idx.search_report(
@@ -602,6 +611,8 @@ def run_retrieval_command(args: argparse.Namespace) -> int:
         top_k=args.top_k,
         override_digest_filter=args.all,
         path=getattr(args, "path", None),
+        mode=mode,
+        explain=explain,
     )
     result.warnings = read_freshness(vault).warnings
     return render_search(args, result)
@@ -616,6 +627,10 @@ def render_search(args: argparse.Namespace, result: SearchReport) -> int:
         print(f"# {count} matching {noun} outside the default digest; rerun with --all", file=sys.stderr)
     if args.cmd == "search" and getattr(args, "json", False):
         print(result.model_dump_json())
+    elif getattr(args, "explain", False):
+        from lib.vault_index.explain import explain_search
+
+        print(explain_search(result))
     elif args.cmd == "remember":
         print(format_remember_candidates(result.hits))
     else:
@@ -696,7 +711,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_search = sub.add_parser("search", help="Search the vault index")
     p_search.add_argument("query", help="Free-text query or, with --similar, a vault-relative note path")
+    modes = p_search.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--mode",
+        choices=("auto", "keyword", "vector", "hybrid"),
+        help="Force retrieval mode; only auto permits keyword fallback",
+    )
     p_search.add_argument(
+        "--explain",
+        action="store_true",
+        default=None,
+        help="Show ranking signals, matched passages, candidate limits and timings",
+    )
+    modes.add_argument(
         "--similar", action="store_true", default=None, help="Find related notes using cached vectors"
     )
     p_search.add_argument("--vault", type=Path, default=None)

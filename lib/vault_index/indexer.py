@@ -19,7 +19,7 @@ memweave API notes (verified against memweave source, 2026-05-09):
 - ``sync.on_search=True`` (memweave default) triggers an auto-reindex on every
   search, which DELETES all stored chunks when extra_paths=[]. We always set
   ``sync=SyncConfig(on_search=False)`` to prevent destructive auto-sync.
-- Search ``min_score`` defaults to 0.35 in memweave QueryConfig. We pass 0.0
+- Search ``min_score`` defaults to 0.35 in memweave QueryConfig. We pass 0.0 for hybrid and -1.0 for cosine
   and let ``apply_filters`` handle thresholding.
 
 Embedding defaults (this wrapper):
@@ -45,21 +45,21 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-import re
 import sqlite3
 import time
-from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from lib.vault_index.cache_paths import default_cache_dir as default_cache_dir
 from lib.vault_index.config import VaultIndexConfig
 from lib.vault_index.embeddings import make_embedding_provider
 from lib.vault_index.embeddings import ollama_probe as _ollama_probe
-from lib.vault_index.filters import path_passes
+from lib.vault_index.excerpts import Evidence
+from lib.vault_index.filters import apply_filters, path_passes
 from lib.vault_index.index_lock import index_lock
 from lib.vault_index.index_policy import index_path, indexable
 from lib.vault_index.index_state import (
@@ -70,9 +70,9 @@ from lib.vault_index.index_state import (
     embedding_settings,
     vector_issue,
 )
-from lib.vault_index.models import Hit, IndexBusyError, Progress, SearchReport
-from lib.vault_index.search_budget import semantic_deadline
-from lib.vault_index.snippets import with_snippets
+from lib.vault_index.keyword import sqlite_fts_search
+from lib.vault_index.models import Hit, IndexBusyError, Progress, SearchDiagnostics, SearchMode, SearchReport
+from lib.vault_index.search_budget import measure, semantic_deadline
 from lib.vault_index.vector_search import CandidateBudgetError, IndexedHybridSearch
 from obsidian_knowledge_vendor import memweave
 from obsidian_knowledge_vendor.memweave.embedding.checkpoint import EmbeddingProgress
@@ -225,75 +225,6 @@ class Indexer:
         except ValueError:
             return abs_path
 
-    @staticmethod
-    def _safe_fts_query(query: str) -> str:
-        """Build a conservative FTS5 query from user text."""
-        terms = re.findall(r"[\w-]+", query)
-        return " OR ".join(f'"{term.replace(chr(34), chr(34) * 2)}"' for term in terms)
-
-    def _with_snippets(self, hits: list[Hit], query: str) -> list[Hit]:
-        return with_snippets(self.vault_root, hits, query)
-
-    def _sqlite_fts_search(
-        self,
-        query: str,
-        candidate_count: int,
-        keep: Callable[[str], bool] = lambda _path: True,
-        *,
-        path_prefix: str = "",
-    ) -> list[Hit]:
-        """Use the persisted FTS table directly when vector retrieval is degraded.
-
-        memweave can still touch vector/litellm machinery during search even
-        after the Ollama probe disables vectors. In sandboxed Codex sessions
-        localhost access is denied, so the degraded path must avoid memweave's
-        search stack entirely and query SQLite FTS directly.
-        """
-        db_path = self.cache_dir / "index.sqlite"
-        if not db_path.exists():
-            return []
-
-        def run(match_query: str) -> dict[str, float]:
-            # Filter paths while reading rather than after a LIMIT: otherwise
-            # many matching chunks outside ``keep`` can hide every kept path.
-            best_by_path: dict[str, float] = {}
-            with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as conn:
-                rows = conn.execute(
-                    """
-                    SELECT path, -bm25(chunks_fts) AS score
-                    FROM chunks_fts
-                    WHERE chunks_fts MATCH ? AND instr(path, ?) = 1
-                    ORDER BY bm25(chunks_fts)
-                    """,
-                    (match_query, path_prefix),
-                )
-                for path, score in rows:
-                    rel = self._abs_to_rel(path)
-                    if rel not in best_by_path and keep(rel):
-                        best_by_path[rel] = score  # rows arrive best-first
-                        if len(best_by_path) == candidate_count:
-                            break
-            return best_by_path
-
-        try:
-            best_by_path = run(query)
-        except sqlite3.DatabaseError as exc:
-            if "database is locked" in str(exc).lower():
-                raise IndexBusyError(f"vault index is busy: {exc}") from exc
-            safe_query = self._safe_fts_query(query)
-            if not safe_query:
-                return []
-            try:
-                best_by_path = run(safe_query)
-            except sqlite3.DatabaseError as exc:
-                if "database is locked" in str(exc).lower():
-                    raise IndexBusyError(f"vault index is busy: {exc}") from exc
-                return []
-
-        return [
-            Hit(path=path, score=round(score, 1), weight_applied=1.0) for path, score in best_by_path.items()
-        ]
-
     def row_count(self) -> int:
         """Number of files currently indexed."""
         status = asyncio.run(self._store.status())
@@ -419,6 +350,7 @@ class Indexer:
         min_score: float | None = None,
         override_digest_filter: bool = False,
         path: str | None = None,
+        mode: SearchMode = "auto",
     ) -> list[Hit]:
         """Return ranked hits; see search_report for retrieval metadata."""
         return self.search_report(
@@ -427,9 +359,12 @@ class Indexer:
             min_score=min_score,
             override_digest_filter=override_digest_filter,
             path=path,
+            mode=mode,
         ).hits
 
-    def _retrieve(self, query: str, candidate_count: int, top_k: int) -> list[memweave.SearchResult]:
+    def _retrieve(
+        self, query: str, candidate_count: int, top_k: int, strategy: IndexedHybridSearch
+    ) -> list[memweave.SearchResult]:
         try:
             # NOTE: docs/CLI.md "Search health and network access" documents
             # bounded semantic retrieval over committed read-only snapshots.
@@ -440,7 +375,11 @@ class Indexer:
                     await self._store.close()
                     return await asyncio.wait_for(
                         self._store.search(
-                            query, max_results=candidate_count, min_score=0.0, deadline=deadline
+                            query,
+                            max_results=candidate_count,
+                            min_score=-1.0 if strategy.vector_only else 0.0,
+                            deadline=deadline,
+                            timings_ms=strategy.diagnostics.timings_ms,
                         ),
                         timeout=max(0.0, deadline - time.monotonic()),
                     )
@@ -453,94 +392,41 @@ class Indexer:
                 raise IndexBusyError(f"vault index is busy: {exc}") from exc
             raise
 
-    def search_report(
-        self,
-        query: str,
-        *,
-        top_k: int | None = None,
-        min_score: float | None = None,
-        override_digest_filter: bool = False,
-        path: str | None = None,
-    ) -> SearchReport:
-        """Run retrieval and report its actual mode, including query fallbacks.
-
-        Always passes ``min_score=0.0`` to memweave so the default 0.35
-        threshold (which filters out short-document BM25 scores) doesn't
-        silently drop results. Score thresholding is applied by ``apply_filters``
-        using ``config.min_score``.
-        """
-        from lib.vault_index.filters import apply_filters
-
-        prefix = search_path_prefix(self.vault_root, path)
-        overrides: dict[str, int | float] = {}
-        if top_k is not None:
-            overrides["top_k"] = top_k
-        if min_score is not None:
-            overrides["min_score"] = min_score
-        config = VaultIndexConfig.model_validate(self.config.model_dump() | overrides)
-        effective_top_k = config.top_k
-        # Request more candidates than needed so apply_filters has room to filter.
-        candidate_count = max(50, effective_top_k * 5)
-
-        def filtered(hits: list[Hit]) -> list[Hit]:
-            return apply_filters(hits, config, override_digest_filter=override_digest_filter)
-
-        def keyword_report(reason: str) -> SearchReport:
-            keep = (
-                (lambda _path: True)
-                if override_digest_filter
-                else partial(path_passes, filt=self.config.digest)
-            )
-            search = partial(self._sqlite_fts_search, query, candidate_count, path_prefix=prefix)
-            hits = self._with_snippets(filtered(search(keep)), query)
-            hidden = 0 if hits or override_digest_filter else len(search())
-            return SearchReport(
-                mode="keyword", degraded_reason=reason, hits=hits, outside_digest_matches=hidden
-            )
-
+    def _semantic_hits(
+        self, query: str, limit: int, top_k: int, strategy: IndexedHybridSearch
+    ) -> list[Hit] | str:
+        """Return semantic results or a known condition eligible for automatic fallback."""
         if not self._vector_enabled:
-            return keyword_report(self.vector_status)
-        # Never embed vault content inside a search deadline. Catching up is
-        # the job of a separate (background) reindex.
-        # NOTE: docs/CLI.md "Search health and network access" documents this.
+            return self.vector_status
         if self.vector_issue is not None:
-            return keyword_report("vector index requires reindex")
-
-        keep = (
-            (lambda _path: True)
-            if override_digest_filter
-            else lambda path: path_passes(self._abs_to_rel(path), config.digest)
-        )
-        strategy = IndexedHybridSearch(
-            self._store.config.query.hybrid, keep, path_prefix=prefix, fusion=config.fusion
-        )
+            return "vector index requires reindex"
         self._store.register_strategy("hybrid", strategy)
         try:
-            raw = self._retrieve(query, candidate_count, effective_top_k)
+            raw = self._retrieve(query, limit, top_k, strategy)
         except IndexBusyError:
-            return keyword_report("index update in progress")
+            return "index update in progress"
         except TimeoutError as exc:
             if type(exc) is not TimeoutError:
                 raise
-            return keyword_report("semantic search exceeded its budget")
+            return "semantic search exceeded its budget"
         except memweave.SearchError as exc:
             if isinstance(exc.__cause__, CandidateBudgetError):
-                return keyword_report(str(exc.__cause__))
-            # bge-m3 can return input-specific NaN embeddings on CUDA. Prefer
-            # FTS over a CPU retry that reloads Ollama's 1.2 GB model runner.
+                return str(exc.__cause__)
+            # bge-m3 can return input-specific NaN embeddings on CUDA.
             # https://github.com/ollama/ollama/issues/15582
             # https://github.com/ollama/ollama/issues/16625
             if "query_vec (got None)" in str(exc):
-                return keyword_report("query embedding unavailable")
+                return "query embedding unavailable"
             if "interrupted" in str(exc):
-                return keyword_report("semantic SQL exceeded its budget")
+                return "semantic SQL exceeded its budget"
             if "chunks_vec" in str(exc):
-                return keyword_report("vector index unavailable")
+                return "vector index unavailable"
             raise
-        hits = [
+        return [
             Hit(
                 path=self._abs_to_rel(r.path),
                 score=_rescale(r.score),
+                heading_boost=strategy.boosts.get(r.path, 1.0),
                 vector_score=r.vector_score,
                 text_score=r.text_score,
                 vector_rank=strategy.vector_ranks.get(r.path),
@@ -549,9 +435,87 @@ class Indexer:
             for r in raw
         ]
 
+    def search_report(
+        self,
+        query: str,
+        *,
+        top_k: int | None = None,
+        min_score: float | None = None,
+        override_digest_filter: bool = False,
+        path: str | None = None,
+        mode: SearchMode = "auto",
+        explain: bool = False,
+    ) -> SearchReport:
+        """Use exactly the requested signals; only automatic search degrades to keywords."""
+        start = perf_counter()
+        prefix = search_path_prefix(self.vault_root, path)
+        overrides: dict[str, int | float] = {}
+        if top_k is not None:
+            overrides["top_k"] = top_k
+        if min_score is not None:
+            overrides["min_score"] = min_score
+        config = VaultIndexConfig.model_validate(self.config.model_dump() | overrides)
+        limit = max(50, config.top_k * 5)
+        diagnostics = SearchDiagnostics()
+        timings = diagnostics.timings_ms
+        evidence = Evidence()
+
+        def keep(relative: str) -> bool:
+            return override_digest_filter or path_passes(relative, config.digest)
+
+        reason = None
+        if mode != "keyword":
+            strategy = IndexedHybridSearch(
+                self._store.config.query.hybrid,
+                lambda p: keep(self._abs_to_rel(p)),
+                path_prefix=prefix,
+                fusion=config.fusion,
+                heading_boost=config.heading_boost,
+                vector_only=mode == "vector",
+                diagnostics=diagnostics,
+                evidence=evidence,
+            )
+            result = self._semantic_hits(query, limit, config.top_k, strategy)
+            if isinstance(result, str):
+                if mode != "auto":
+                    raise ValueError(f"{mode} search unavailable: {result}")
+                reason = result
+            else:
+                candidates = result
+
+        keyword = mode == "keyword" or reason is not None
+        if keyword:
+            # Never reuse excerpts from an aborted vector query.
+            evidence = Evidence()
+            search = partial(
+                sqlite_fts_search,
+                self.vault_root,
+                self.cache_dir,
+                query,
+                limit,
+                path_prefix=prefix,
+                evidence=evidence,
+            )
+            with measure(timings, "keyword"):
+                candidates, full = search(keep)
+            diagnostics.accelerator = "fts5"
+            diagnostics.pool_size = limit
+            diagnostics.pool_saturated |= full
+            diagnostics.candidates["keyword"] = len(candidates)
+        with measure(timings, "filtering"):
+            hits = apply_filters(candidates, config, override_digest_filter=override_digest_filter)
+        hidden = 0
+        if keyword and not (hits or override_digest_filter):
+            with measure(timings, "keyword"):
+                hidden = len(search()[0])
+        with measure(timings, "excerpts"):
+            hits = evidence.attach(self.vault_root, hits, query)
+        timings["total"] = (perf_counter() - start) * 1000
         return SearchReport(
-            mode="hybrid",
-            fusion=config.fusion,
-            degraded_reason=None,
-            hits=self._with_snippets(filtered(hits), query),
+            mode="keyword" if keyword else "vector" if mode == "vector" else "hybrid",
+            fusion=None if keyword or mode == "vector" else config.fusion,
+            degraded_reason=reason,
+            hits=hits,
+            outside_digest_matches=hidden,
+            diagnostics=diagnostics if explain else None,
         )

@@ -7,6 +7,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from time import perf_counter
 
 # NOTE: docs/CLI.md "Search health and network access" documents these values.
 BASE_SECONDS = 5.0
@@ -45,3 +46,13 @@ def semantic_deadline(top_k: int) -> float:
         remaining = max(0.0, outer - now)
         budget = min(budget, remaining - min(FALLBACK_RESERVE_SECONDS, remaining / 2))
     return now + budget
+
+
+@contextmanager
+def measure(timings: dict[str, float], stage: str) -> Iterator[None]:
+    """Accumulate milliseconds across pool expansion and interrupted attempts."""
+    started = perf_counter()
+    try:
+        yield
+    finally:
+        timings[stage] = timings.get(stage, 0.0) + (perf_counter() - started) * 1000
