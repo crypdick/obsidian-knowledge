@@ -105,3 +105,33 @@ def test_status_bypasses_blocked_search_and_queued_doctor_expires(tmp_path, monk
             assert calls == ["search"]
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("explain", [False, True])
+def test_search_observer_is_private_and_optional(tmp_path, monkeypatch, explain):
+    samples = []
+
+    async def search(command, operation):
+        assert "--explain" in command
+        return json.dumps(
+            {
+                "mode": "keyword",
+                "hits": [],
+                "degraded_reason": "private" if explain else None,
+                "diagnostics": {"timings_ms": {"keyword": 1, "total": 2, "private": 3}},
+            }
+        ).encode(), b""
+
+    def observe(sample):
+        samples.append(sample)
+        raise OSError("offline")
+
+    monkeypatch.setattr("lib.vault_index.mcp_server.run_index_command", search)
+    server = create_server(tmp_path, search_observer=observe)
+    _, result = asyncio.run(server.call_tool("vault_search", {"query": "private", "explain": explain}))
+    assert ("diagnostics" in result) == explain
+    total = "fallback" if explain else "keyword_total"
+    assert set(samples[0]) == {"keyword", total, "queue", "process_overhead"}
+    assert samples[0][total] == 2
+    assert samples[0]["queue"] >= 0
+    assert samples[0]["process_overhead"] >= 0
