@@ -106,12 +106,12 @@ Existing misplaced files remain readable for recovery.
 Set `vault_index.fusion` in shared preferences. Changes need no reindex.
 A remote search uses the server's settings.
 
-- `weighted` (default) combines 70% cosine similarity and 30% normalized
-  BM25. Use it when the strength of an individual match matters.
-- `rrf` uses reciprocal rank fusion. Each candidate list gives an eligible
+- `rrf` (default) uses reciprocal rank fusion. Each candidate list gives an eligible
   note one vote based on its position, starting at 1. Each vote contributes
   `0.5 × 61 / (60 + rank)`. This favors agreement between the two lists
   without assuming that similarity and keyword scores have comparable scales.
+- `weighted` combines 70% cosine similarity and 30% normalized BM25.
+  Set this explicitly to retain the previous weighting scheme.
 
 Both methods use the best chunk per note for each signal. Missing signals
 contribute zero. Scores are multiplied by 100, rounded to one decimal place,

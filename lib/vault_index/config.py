@@ -48,7 +48,7 @@ class VaultIndexConfig(BaseModel):
     default_weight: FiniteFloat = 1.0
     top_k: Annotated[int, Field(strict=True, gt=0)] = 5
     min_score: FiniteFloat | None = None
-    fusion: Fusion = "weighted"
+    fusion: Fusion = "rrf"
 
 
 def load_config(yaml_path: Path | None = None) -> VaultIndexConfig:

@@ -34,7 +34,7 @@ class IndexedHybridSearch:
         keep: Callable[[str], bool] = lambda _path: True,
         *,
         path_prefix: str = "",
-        fusion: Fusion = "weighted",
+        fusion: Fusion = "rrf",
     ):
         self.config = config
         self.keep = keep

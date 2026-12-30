@@ -110,7 +110,8 @@ def test_populated_cache_search_uses_native_vector_search(tmp_path, monkeypatch,
         report = instance.search_report("no-keyword-match", top_k=top_k)
         assert report.mode == "hybrid"
         assert report.hits[0].path == "note-0.md"
-        assert report.hits[0].score == pytest.approx(70.0)
+        assert report.fusion == "rrf"
+        assert report.hits[0].score == pytest.approx(50.0)
     finally:
         asyncio.run(instance._store.close())
 
@@ -187,7 +188,9 @@ def test_native_search_matches_exhaustive_scores_and_filters(tmp_path, source_fi
             await connection.load_extension(sqlite_vec.loadable_path())
             args = (connection, "CardDAV", [1.0, *([0.0] * 1023)], "ollama/bge-m3", 1)
             expected = await HybridSearch().search(*args, source_filter=source_filter)
-            actual = await IndexedHybridSearch(HybridConfig()).search(*args, source_filter=source_filter)
+            actual = await IndexedHybridSearch(HybridConfig(), fusion="weighted").search(
+                *args, source_filter=source_filter
+            )
             assert [row.chunk_id for row in actual] == [row.chunk_id for row in expected]
             assert [row.score for row in actual] == pytest.approx([row.score for row in expected], abs=1e-6)
             if source_filter in {None, "sessions"}:
@@ -215,7 +218,7 @@ def test_missing_embedding_and_large_request_keep_existing_behavior(tmp_path, li
         async with aiosqlite.connect(cache / "index.sqlite") as connection:
             await connection.enable_load_extension(True)
             await connection.load_extension(sqlite_vec.loadable_path())
-            strategy = IndexedHybridSearch(HybridConfig())
+            strategy = IndexedHybridSearch(HybridConfig(), fusion="weighted")
             with pytest.raises(ValueError, match=r"query_vec.*None"):
                 await strategy.search(connection, "CardDAV", None, "ollama/bge-m3", limit)
             args = (connection, "CardDAV", [1.0, *([0.0] * 1023)], "ollama/bge-m3", limit)
@@ -368,7 +371,9 @@ def test_hybrid_rewards_evidence_across_chunks_once_per_note(tmp_path):
             "INSERT INTO chunks_fts SELECT text, id, path, source, model, start_line, end_line FROM chunks"
         )
 
-    instance = Indexer(tmp_path, cache, VaultIndexConfig(default_weight=1.1), skip_probe=True)
+    instance = Indexer(
+        tmp_path, cache, VaultIndexConfig(default_weight=1.1, fusion="weighted"), skip_probe=True
+    )
 
     async def embed_query(text):
         return [1.0, *([0.0] * 1023)]
@@ -413,9 +418,7 @@ def test_rrf_uses_eligible_note_ranks_before_path_weights_and_threshold(tmp_path
             (str(tmp_path / "other.md"),),
         )
 
-    config = VaultIndexConfig.model_validate(
-        {"fusion": "rrf", "digest": {"deny_regex": ["note-0"]}, "default_weight": 1.5}
-    )
+    config = VaultIndexConfig.model_validate({"digest": {"deny_regex": ["note-0"]}, "default_weight": 1.5})
     instance = Indexer(tmp_path, cache, config, skip_probe=True)
 
     async def embed_query(text):
