@@ -199,6 +199,7 @@ notes returns no hits. `--all` bypasses the digest filter only within that direc
 ```bash
 obsidian-knowledge search "orchid greenhouse" --explain
 obsidian-knowledge search "orchid greenhouse" --mode keyword
+obsidian-knowledge search TASK-123 --mode identifier
 obsidian-knowledge search "plants that need warmth" --mode vector --explain --json
 obsidian-knowledge search --similar wiki/orchid.md --explain
 ```
@@ -209,6 +210,17 @@ obsidian-knowledge search --similar wiki/orchid.md --explain
 | `keyword` | Use SQLite full-text search without contacting the embedding service. |
 | `vector` | Find related concepts without keyword ranking. Requires query embeddings and a ready vector index. |
 | `hybrid` | Require both retrieval methods instead of accepting a keyword fallback. A hit can match just one method. |
+| `identifier` | Find one literal key in indexed text without embeddings. A miss returns no hits. |
+
+In `auto` and `hybrid`, a query with one ticket like `TASK-123` (2–10 letters,
+2–7 digits) or a name like `get_user_name` (at least three underscore-separated
+parts) puts exact matches first. Other results remain available. Use
+`--mode identifier` to exclude related results or look up a short code like
+`IP`. Supply one alphanumeric key, optionally joined with dots, hyphens or
+underscores. Matches ignore case but preserve punctuation and require word
+boundaries: `report-TASK-123.md` matches, `TASK 123` and `TASK-1234` do not.
+Exact hits have `identifier_match: true` in JSON and a base score of 100
+before path weights. Normal path, digest and minimum score filters apply.
 
 Use `--similar` **instead of** `--mode` for an indexed seed note. Explicit
 modes report errors when unavailable. An [approximate vector index](ANN.md)
@@ -250,7 +262,7 @@ Successful searches write one JSON object to stdout:
 }
 ```
 
-`mode` reports the actual method (`keyword`, `vector`, `hybrid` or `similar`).
+`mode` reports the actual method (`keyword`, `identifier`, `vector`, `hybrid` or `similar`).
 `degraded_reason` is null unless automatic search fell back to keywords.
 Branch on the mode, not the reason's wording. With `--explain --json`,
 `diagnostics` includes `timings_ms`, `candidates`, `pool_size`, `pool_saturated`

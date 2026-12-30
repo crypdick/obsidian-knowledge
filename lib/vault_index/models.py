@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-SearchMode = Literal["auto", "keyword", "vector", "hybrid"]
+SearchMode = Literal["auto", "keyword", "vector", "hybrid", "identifier"]
 Fusion = Literal["weighted", "rrf"]
 
 Progress = Callable[[int, int], None]
@@ -44,6 +44,7 @@ class Hit(BaseModel):
     score: float
     weight_applied: float = 1.0
     snippet: str = ""
+    identifier_match: bool = Field(default=False, exclude_if=lambda value: not value)
     excerpts: list[Excerpt] = Field(default_factory=list, exclude_if=lambda value: not value)
     heading_boost: float = Field(default=1.0, exclude_if=lambda value: value == 1.0)
     vector_score: float | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -57,7 +58,7 @@ class SearchReport(BaseModel):
     """Hits and the retrieval mode used for one query."""
 
     # NOTE: docs/CLI.md "JSON search output" defines this stdout contract.
-    mode: Literal["keyword", "hybrid", "vector", "similar"]
+    mode: Literal["keyword", "hybrid", "vector", "similar", "identifier"]
     diagnostics: SearchDiagnostics | None = Field(default=None, exclude_if=lambda value: value is None)
     fusion: Fusion | None = Field(default=None, exclude_if=lambda value: value is None)
     degraded_reason: str | None
@@ -77,5 +78,5 @@ class ManagedSearchHit(BaseModel):
 class ManagedSearchReport(BaseModel):
     """Only readable hits, without index diagnostics or hidden hit counts."""
 
-    mode: Literal["keyword", "hybrid", "vector", "similar"]
+    mode: Literal["keyword", "hybrid", "vector", "similar", "identifier"]
     hits: list[ManagedSearchHit]

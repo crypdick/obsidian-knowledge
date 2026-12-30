@@ -60,6 +60,7 @@ from lib.vault_index.embeddings import make_embedding_provider
 from lib.vault_index.embeddings import ollama_probe as _ollama_probe
 from lib.vault_index.excerpts import Evidence
 from lib.vault_index.filters import apply_filters, path_passes
+from lib.vault_index.identifiers import promote_identifiers
 from lib.vault_index.index_lock import index_lock
 from lib.vault_index.index_policy import index_path, indexable
 from lib.vault_index.index_state import (
@@ -475,7 +476,8 @@ class Indexer:
             return override_digest_filter or path_passes(relative, config.digest)
 
         reason = None
-        if mode != "keyword":
+        candidates: list[Hit] = []
+        if mode not in ("keyword", "identifier"):
             strategy = IndexedHybridSearch(
                 self._store.config.query.hybrid,
                 lambda p: keep(self._abs_to_rel(p)),
@@ -513,6 +515,18 @@ class Indexer:
             diagnostics.pool_size = limit
             diagnostics.pool_saturated |= full
             diagnostics.candidates["keyword"] = len(candidates)
+        candidates = promote_identifiers(
+            mode,
+            query,
+            candidates,
+            self.vault_root,
+            self.cache_dir,
+            prefix,
+            limit,
+            keep,
+            evidence,
+            diagnostics,
+        )
         with measure(timings, "filtering"):
             hits = apply_filters(candidates, config, override_digest_filter=override_digest_filter)
         hidden = 0
@@ -523,8 +537,8 @@ class Indexer:
             hits = evidence.attach(self.vault_root, hits, query)
         timings["total"] = (perf_counter() - start) * 1000
         return SearchReport(
-            mode="keyword" if keyword else "vector" if mode == "vector" else "hybrid",
-            fusion=None if keyword or mode == "vector" else config.fusion,
+            mode="keyword" if keyword else "hybrid" if mode == "auto" else mode,
+            fusion=None if keyword or mode in ("vector", "identifier") else config.fusion,
             degraded_reason=reason,
             hits=hits,
             outside_digest_matches=hidden,
