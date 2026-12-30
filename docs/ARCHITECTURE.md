@@ -40,7 +40,13 @@ reads the watcher lock, successful scan timestamp and queue without triggering
 maintenance. `mcp_client.py` maps parsed CLI arguments to named tools on one
 configured service; the server's own CLI subprocesses bypass client mode.
 `cli_vault.py` and `mcp_server.py` expose these operations. MCP runs search and
-live diagnostics through bounded CLI subprocesses. `mcp_garden.py` runs fixed
+live diagnostics through bounded CLI subprocesses. The [warm search
+option](MCP.md#keep-search-warm) reuses a serial child over anonymous pipes.
+`vector_mirror.py` copies sqlite-vec 0.1 storage blocks rather than decoding
+virtual rows individually. It checks inode and SQLite data version on the
+same monitor connection before retrieval and again after pinning the query
+snapshot. Only the query's temporary vector view changes; the real generation
+still supplies text, ANN signatures, paths and keyword matches. `mcp_garden.py` runs fixed
 gardener commands with the server's vault, without accepting arbitrary argv or
 using host writer delegation. `native_vault.py` implements app-backed
 operations for both adapters, and `obsidian_cli.py` runs the official CLI with

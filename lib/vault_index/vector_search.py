@@ -15,6 +15,7 @@ from lib.vault_index.ann import shortlist
 from lib.vault_index.excerpts import Evidence
 from lib.vault_index.models import Fusion, SearchDiagnostics
 from lib.vault_index.search_budget import measure
+from lib.vault_index.vector_mirror import MIRROR
 from obsidian_knowledge_vendor.memweave import HybridConfig
 from obsidian_knowledge_vendor.memweave.search.keyword import KeywordSearch
 from obsidian_knowledge_vendor.memweave.search.strategy import RawSearchRow
@@ -156,6 +157,12 @@ class IndexedHybridSearch:
         diagnostics: SearchDiagnostics | None = None,
     ) -> list[RawSearchRow]:
         blob = struct.pack(f"<{len(query_vec)}f", *query_vec)
+        mirror = MIRROR.get()
+        if mirror is not None:
+            mounted = await mirror.mount(db)
+            if diagnostics is not None:
+                stage = ("cache_hit" if mirror.hit else "cache_fill") if mounted else "cache_disk"
+                diagnostics.timings_ms[stage] = mirror.elapsed
         ids = await shortlist(db, blob, pool, model, source_filter, path_prefix)
         if diagnostics is not None:
             diagnostics.accelerator = "ann" if ids is not None else "exact"

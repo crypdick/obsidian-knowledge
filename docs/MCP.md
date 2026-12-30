@@ -192,6 +192,25 @@ search TTL (minimum one second) plus five seconds for queueing and execution
 combined. Expired requests leave the queue without launching a subprocess.
 `vault_search_status` reads persisted metadata without waiting for this slot.
 
+### Keep search warm
+
+Set `OBSIDIAN_KNOWLEDGE_WARM_SEARCH=1` on the MCP server and restart it to
+reuse one isolated search process per server. The first request starts it.
+After 30 idle minutes it releases all memory; cancellation or a crash also
+discards it. A subsequent request starts a new child. The same one-query slot
+and deadlines apply. Doctor still runs separately. Unset the variable and
+restart for per-request processes.
+
+The child reloads settings, active generation, filters and text on each request.
+It mirrors only sqlite-vec storage in RAM, up to 512 MiB of vector blocks
+plus SQLite metadata and runtime overhead. Keyword requests skip loading it.
+A committed index change or generation switch invalidates the mirror. If the
+index changes during preparation, exceeds the limit, or has an unsupported
+layout, search uses the on-disk vectors. The first query after invalidation
+may take longer. With `explain=True`, `cache_fill`, `cache_hit` or `cache_disk`
+reports preparation time outside the engine total. Cache reuse does not
+change ANN eligibility, the ranking algorithm or visibility rules.
+
 ### Indexing after writes
 
 `vault_write`, `vault_create_from_template`, `vault_patch`, `vault_append`, `vault_copy`, `vault_delete`, and `vault_move`
@@ -383,8 +402,8 @@ limits. The tool rejects oversized files instead of truncating them.
 
 When embedding the server, pass a nonblocking callback as
 `create_server(..., search_observer=callback)`. On completed searches it receives
-a dictionary of milliseconds: queue wait, `process_overhead` (child lifetime
-minus engine time), available retrieval stages and the engine total by mode
+a dictionary of milliseconds: queue wait, `process_overhead` (request duration inside the slot
+minus engine and mirror preparation time), available retrieval stages and the engine total by mode
 (or `fallback` for degraded searches). Stages can overlap. Measure failed requests
 and end-to-end latency at the transport. The callback gets no text, paths or
 error strings. Exceptions in the callback do not affect results. Clients still
