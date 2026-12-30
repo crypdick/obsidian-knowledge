@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
+from time import perf_counter
 from typing import Annotated, Literal
 from urllib.parse import quote
 
@@ -36,6 +37,8 @@ from lib.vault_index.mcp_garden import register_garden_native_tools, register_ga
 from lib.vault_index.mcp_index import (
     IndexStatus,
     IndexUpdate,
+    SearchObserver,
+    observe_search,
     read_index_status,
     refresh_index,
     run_index_command,
@@ -136,7 +139,7 @@ def _search_flags(
     return command
 
 
-def _register_search_tools(server: FastMCP, vault: Path) -> None:
+def _register_search_tools(server: FastMCP, vault: Path, observer: SearchObserver | None) -> None:
     # Search, memory lookup and live diagnostics share one query slot per server.
     search_lock = asyncio.Lock()
 
@@ -171,11 +174,15 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
             "--json",
             # NOTE: docs/MCP.md's search contract keeps rebuilds outside query deadlines.
         ]
-        command.extend(_search_flags(top_k, all_paths, path, similar, mode, explain))
+        command.extend(_search_flags(top_k, all_paths, path, similar, mode, explain or observer is not None))
         command.extend(["--", query])
+        requested = perf_counter()
         async with query_slot():
+            acquired = perf_counter()
             stdout, _ = await run_index_command(command, "search")
+        finished = perf_counter()
         report = SearchReport.model_validate(json.loads(stdout))
+        observe_search(report, observer, explain, requested, acquired, finished)
         return report
 
     server.add_tool(vault_search, annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
@@ -249,6 +256,7 @@ def create_server(
     host: str = "127.0.0.1",
     port: int = 8000,
     allowed_hosts: list[str] | None = None,
+    search_observer: SearchObserver | None = None,
 ) -> FastMCP:
     """Create a server bound to one existing vault; clients cannot select roots."""
     vault = vault.expanduser().resolve(strict=True)
@@ -433,7 +441,7 @@ def create_server(
             ],
         )
 
-    _register_search_tools(server, vault)
+    _register_search_tools(server, vault, search_observer)
     register_native_tools(server, vault, file_lock, partial(refresh_index, vault))
     register_garden_tools(server, vault, file_lock)
     register_garden_native_tools(server, vault, file_lock)

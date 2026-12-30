@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
@@ -14,6 +15,7 @@ from lib.vault_index.cache_paths import default_cache_dir
 from lib.vault_index.freshness import Freshness, read_freshness
 from lib.vault_index.index_generations import active_cache
 from lib.vault_index.index_state import vector_issue
+from lib.vault_index.models import SearchReport
 
 
 class IndexStatus(BaseModel):
@@ -109,3 +111,41 @@ async def refresh_index(vault: Path, rel_paths: list[str]) -> str:
     except (OSError, ValueError, sqlite3.Error) as exc:
         return f"deferred to next scan: {exc}"
     return "queued"
+
+
+SearchObserver = Callable[[dict[str, float]], None]
+
+
+def observe_search(
+    report: SearchReport,
+    observer: SearchObserver | None,
+    explain: bool,
+    requested: float,
+    acquired: float,
+    finished: float,
+) -> None:
+    """Separate queue and child overhead from the engine's own clock."""
+    if observer is not None and report.diagnostics is not None:
+        timings = report.diagnostics.timings_ms
+        stages = {
+            key: timings[key]
+            for key in (
+                "embedding",
+                "vector",
+                "keyword",
+                "fusion",
+                "filtering",
+                "excerpts",
+                "centroid",
+                "deduplication",
+            )
+            if key in timings
+        }
+        stages["queue"] = (acquired - requested) * 1000
+        engine = timings.get("total", 0.0)
+        stages["process_overhead"] = max(0.0, (finished - acquired) * 1000 - engine)
+        stages["fallback" if report.degraded_reason else report.mode + "_total"] = engine
+        with contextlib.suppress(Exception):
+            observer(stages)
+        if not explain:
+            report.diagnostics = None

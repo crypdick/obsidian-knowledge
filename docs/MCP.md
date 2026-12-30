@@ -378,3 +378,14 @@ server and refresh the client's tool discovery before trying `download_file`.
 Base64 increases payload size by roughly one third. The raw-byte ceiling bounds
 server memory use; individual clients or transports may impose lower response
 limits. The tool rejects oversized files instead of truncating them.
+
+## Observe search latency
+
+When embedding the server, pass a nonblocking callback as
+`create_server(..., search_observer=callback)`. On completed searches it receives
+a dictionary of milliseconds: queue wait, `process_overhead` (child lifetime
+minus engine time), available retrieval stages and the engine total by mode
+(or `fallback` for degraded searches). Stages can overlap. Measure failed requests
+and end-to-end latency at the transport. The callback gets no text, paths or
+error strings. Exceptions in the callback do not affect results. Clients still
+have to request diagnostics explicitly.
