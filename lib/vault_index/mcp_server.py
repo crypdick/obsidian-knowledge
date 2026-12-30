@@ -131,8 +131,9 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
         top_k: Annotated[int | None, Field(gt=0)] = None,
         all_paths: bool = False,
         path: str | None = None,
+        similar: bool = False,
     ) -> SearchReport:
-        """Search recursively under a vault-relative directory. all_paths bypasses only the digest."""
+        """Search under path. similar treats query as a vault-relative seed note. all_paths bypasses only the digest."""
         command = [
             sys.executable,
             "-m",
@@ -150,6 +151,8 @@ def _register_search_tools(server: FastMCP, vault: Path) -> None:
             command.append("--all")
         if path is not None:
             command.append(f"--path={path}")
+        if similar:
+            command.append("--similar")
         command.extend(["--", query])
         async with query_slot():
             stdout, _ = await run_index_command(command, "search")

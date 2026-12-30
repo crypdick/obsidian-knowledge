@@ -1,0 +1,117 @@
+"""Stored-vector retrieval through the real SQLite extension and CLI."""
+
+import asyncio
+import sqlite3
+import struct
+from contextlib import closing
+
+import pytest
+import sqlite_vec
+
+from lib.vault_index.cache_paths import default_cache_dir
+from lib.vault_index.config import VaultIndexConfig
+from lib.vault_index.index_generations import publish_generation
+from lib.vault_index.mcp_server import create_server
+from lib.vault_index.similar import similar_notes
+from tests.test_vector_latency import seed_cache
+
+
+@pytest.fixture
+def notes(tmp_path, monkeypatch):
+    monkeypatch.setenv("OBSIDIAN_KNOWLEDGE_CACHE_ROOT", str(tmp_path / "cache"))
+    monkeypatch.setenv("MEMWEAVE_EMBEDDING_API_BASE", "offline")
+    root = default_cache_dir(tmp_path)
+    root.mkdir(parents=True)
+    cache = root / "generation-a"
+    seed_cache(cache, tmp_path, count=6)
+    (tmp_path / "wiki").mkdir()
+    with closing(sqlite3.connect(cache / "index.sqlite")) as db, db:
+        db.enable_load_extension(True)
+        sqlite_vec.load(db)
+        for i, (name, x, y) in enumerate(
+            [
+                ("seed", 1, 0),
+                ("seed", 0, 1),
+                ("wiki/close", 0.6, 0.8),
+                ("wiki/close", 0, 1),
+                ("wiki/other", 1, 0),
+                ("hidden", 0.8, 0.6),
+            ]
+        ):
+            path = tmp_path / f"{name}.md"
+            path.write_text(name)
+            db.execute("UPDATE chunks SET path = ? WHERE id = ?", (str(path), str(i)))
+            db.execute(
+                "UPDATE chunks_vec SET embedding = ? WHERE id = ?",
+                (struct.pack("<1024f", x, y, *([0.0] * 1022)), str(i)),
+            )
+    publish_generation(root, cache)
+    return cache
+
+
+def test_related_mcp_offline(tmp_path, notes):
+    async def exercise():
+        server = create_server(tmp_path)
+        result = await server.call_tool("vault_search", {"query": "seed.md", "similar": True, "path": "wiki"})
+        assert result[1]["mode"] == "similar"
+        hits = result[1]["hits"]
+        assert [h["path"] for h in hits] == ["wiki/close.md", "wiki/other.md"]
+        assert [h["score"] for h in hits] == [99.0, 70.7]
+
+    asyncio.run(exercise())
+
+
+def test_related_policy(tmp_path, notes):
+    config = VaultIndexConfig.model_validate(
+        {
+            "digest": {"deny_regex": ["hidden"]},
+            "weights": [{"regex": "other", "multiplier": 2}],
+        }
+    )
+
+    def search(seed="seed.md", *, all_paths=False, top_k=5):
+        return similar_notes(tmp_path, notes, config, seed, top_k=top_k, all_paths=all_paths, path=None).hits
+
+    assert [h.path for h in search()] == ["wiki/other.md", "wiki/close.md"]
+    assert [h.path for h in search(top_k=1)] == ["wiki/other.md"]
+    assert {h.path for h in search(all_paths=True)} == {"wiki/close.md", "wiki/other.md", "hidden.md"}
+    (tmp_path / "wiki/close.md").rename(tmp_path / "moved.md")
+    assert [h.path for h in search()] == ["wiki/other.md"]
+    with pytest.raises(ValueError, match="eligible"):
+        search("hidden.md")
+    with pytest.raises(ValueError, match="escapes"):
+        search("../escape.md")
+    (tmp_path / "absent.md").touch()
+    with pytest.raises(ValueError, match="no usable"):
+        search("absent.md")
+    (notes / "embedder-fingerprint.txt").write_text("keyword-only")
+    with pytest.raises(ValueError, match="ready vector index"):
+        search()
+
+
+def test_related_expands_past_duplicates_and_bounds_scans(tmp_path):
+    cache = tmp_path / "generation-a"
+    seed_cache(cache, tmp_path, count=4100)
+    for i in range(51):
+        (tmp_path / f"note-{i}.md").touch()
+
+    def search():
+        return similar_notes(
+            tmp_path, cache, VaultIndexConfig(), "note-0.md", top_k=5, path=None, all_paths=False
+        )
+
+    with pytest.raises(ValueError, match="budget exhausted"):
+        with closing(sqlite3.connect(cache / "index.sqlite")) as db, db:
+            db.execute("UPDATE chunks SET path = ? WHERE id != '0'", (str(tmp_path / "note-1.md"),))
+        search()
+    with closing(sqlite3.connect(cache / "index.sqlite")) as db, db:
+        db.execute(
+            "UPDATE chunks SET path = ? || id || '.md' WHERE CAST(id AS INTEGER) <= 50",
+            (str(tmp_path / "note-"),),
+        )
+        db.execute("DELETE FROM chunks WHERE CAST(id AS INTEGER) > 250")
+    assert len(search().hits) == 5
+    with closing(sqlite3.connect(cache / "index.sqlite")) as db, db:
+        db.execute("ALTER TABLE chunks RENAME TO unavailable")
+    with pytest.raises(ValueError, match="lookup failed"):
+        search()

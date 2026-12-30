@@ -38,10 +38,18 @@ running a foreground rebuild. Local reads stream bytes to stdout; MCP delivers
 binary files as embedded resources.
 
 
-- `vault_search(query, top_k=None, all_paths=False, path=None)` returns a structured search
+- `vault_search(query, top_k=None, all_paths=False, path=None, similar=False)` returns a structured search
   report with `mode`, `degraded_reason`, `warnings`, and scored `hits`. `top_k` must be
   positive. `path` limits retrieval and hidden counts to a vault-relative directory
   and its subdirectories. `all_paths` bypasses the digest filter, not `path` or index exclusions.
+  With `similar=True`, pass an indexed vault-relative Markdown note as `query`.
+  For example, `obsidian-knowledge search --similar wiki/orchid.md --path wiki`
+  finds related notes without contacting the embedding service. The seed can
+  be outside the result directory. Digest rules apply to both seed and results
+  unless overridden. Mode `similar` compares the normalized mean of the seed's
+  chunk vectors to each candidate's closest chunk, excludes the seed, and
+  applies path weights. Missing or stale vectors raise an error rather than
+  searching for the filename. The keyword fallback below applies to text queries.
   An empty keyword result reports `outside_digest_matches`, the number of other
   indexed notes that match; retry with `all_paths=True` to see them.
   Queries never launch repairs or wait for indexing. Missing vectors or slow

@@ -573,6 +573,14 @@ def run_retrieval_command(args: argparse.Namespace) -> int:
     cache = active_cache(default_cache_dir(vault))
     if cache is None:
         raise ValueError("vault index absent; run obsidian-knowledge reindex")
+    if getattr(args, "similar", False):
+        from lib.vault_index.similar import similar_notes
+
+        result = similar_notes(
+            vault, cache, cfg, args.query, top_k=args.top_k, path=args.path, all_paths=args.all
+        )
+        result.warnings = read_freshness(vault).warnings
+        return render_search(args, result)
     idx = Indexer(vault_root=vault, cache_dir=cache, config=cfg)
     if args.cmd == "doctor":
         code, report = run_search_doctor(
@@ -687,7 +695,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_worker.add_argument("--scan-seconds", type=positive_int, default=3600)
 
     p_search = sub.add_parser("search", help="Search the vault index")
-    p_search.add_argument("query", help="Free-text query")
+    p_search.add_argument("query", help="Free-text query or, with --similar, a vault-relative note path")
+    p_search.add_argument(
+        "--similar", action="store_true", default=None, help="Find related notes using cached vectors"
+    )
     p_search.add_argument("--vault", type=Path, default=None)
     p_search.add_argument(
         "--path", metavar="DIR", help="Search only this vault-relative directory and its subdirectories"
