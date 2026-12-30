@@ -9,6 +9,8 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat
 from vault_preferences import load_preferences
 
+from lib.vault_index.models import Fusion
+
 
 def _valid_regex(value: str) -> str:
     try:
@@ -46,6 +48,7 @@ class VaultIndexConfig(BaseModel):
     default_weight: FiniteFloat = 1.0
     top_k: Annotated[int, Field(strict=True, gt=0)] = 5
     min_score: FiniteFloat | None = None
+    fusion: Fusion = "weighted"
 
 
 def load_config(yaml_path: Path | None = None) -> VaultIndexConfig:

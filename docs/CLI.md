@@ -226,7 +226,8 @@ Successful searches write one JSON object to stdout:
 
 `mode` reports the retrieval used for this query: `hybrid` combines keyword and
 vector retrieval; `keyword` uses only the keyword index; `similar` finds neighbors
-of an indexed note. `degraded_reason` is `null` for hybrid and similar retrieval. For keyword retrieval, it describes the unavailable
+of an indexed note. `degraded_reason` is `null` for hybrid and similar retrieval.
+For keyword retrieval, it describes the unavailable
 embedding service, query embedding, or vector index. An explicitly disabled
 vector provider reports `disabled-by-caller`. Reason text is diagnostic;
 branch on `mode`, not its wording.
@@ -235,8 +236,9 @@ Hits use the same filters, weights, snippets, and ordering as text output.
 Hybrid hits include `vector_score` (cosine similarity) and `text_score`
 (normalized BM25) when each signal contributed a candidate. The two best
 chunks can be in different sections of the same note. Missing signals count
-as zero. The combined score uses 70% vector and 30% text, scaled by 100,
-rounded to one decimal place, then multiplied by `weight_applied`.
+as zero. The hybrid report's `fusion` field identifies the [ranking
+method](configuration.md#hybrid-ranking). With `rrf`, hits also include
+one-based `vector_rank` and `text_rank` for the signals present.
 
 `score` is a ranking value, not a confidence percentage; scores from different
 retrieval modes are not directly comparable. A successful search with no matches

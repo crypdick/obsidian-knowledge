@@ -56,10 +56,11 @@ link rewriting; these tools require a live app. Importing `lib` enables beartype
 nearest-neighbor query. Memweave normalizes embeddings, so L2 candidate ordering
 matches cosine ordering; the strategy derives cosine scores from L2 distance
 without fetching vectors a second time. Each signal contributes its best
-eligible chunk per note to the [weighted score](CLI.md#json-search-output).
+eligible chunk per note to [hybrid ranking](configuration.md#hybrid-ranking).
 This keeps matches in different sections from competing against each other
 without counting overlapping chunks as additional evidence.
-Model and source filters apply before candidate selection. The first scan requests at least 200 chunks so multi-chunk notes need fewer
+Model and source filters apply before candidate selection. The first scan
+requests at least 200 chunks so multi-chunk notes need fewer
 repeated nearest-neighbor scans. Pools are capped at sqlite-vec's 4096-candidate ceiling; large requests never switch
 back to exhaustive JSON-vector retrieval. The strategy owns bounded expansion,
 filters digest eligibility, and deduplicates documents before returning candidates.

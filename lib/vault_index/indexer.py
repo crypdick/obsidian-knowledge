@@ -1,7 +1,7 @@
 """memweave wrapper for vault retrieval.
 
 Hybrid retrieval over a vault: BM25 (FTS5) + dense vectors (Ollama/local
-embeddings via LiteLLM), fused by memweave. Vector lane is on by default;
+embeddings), fused by note. Vector lane is on by default;
 the wrapper probes Ollama at construction and degrades to FTS-only if the
 embedding endpoint is unreachable or the chosen model isn't pulled.
 
@@ -164,7 +164,9 @@ class Indexer:
             embedding_provider=make_embedding_provider(config.embedding, enabled=self._vector_enabled),
         )
         if self._vector_enabled:
-            store.register_strategy("hybrid", IndexedHybridSearch(config.query.hybrid))
+            store.register_strategy(
+                "hybrid", IndexedHybridSearch(config.query.hybrid, fusion=self.config.fusion)
+            )
         return store
 
     def _fingerprint_path(self) -> Path:
@@ -509,9 +511,10 @@ class Indexer:
             if override_digest_filter
             else lambda path: path_passes(self._abs_to_rel(path), config.digest)
         )
-        self._store.register_strategy(
-            "hybrid", IndexedHybridSearch(self._store.config.query.hybrid, keep, path_prefix=prefix)
+        strategy = IndexedHybridSearch(
+            self._store.config.query.hybrid, keep, path_prefix=prefix, fusion=config.fusion
         )
+        self._store.register_strategy("hybrid", strategy)
         try:
             raw = self._retrieve(query, candidate_count, effective_top_k)
         except IndexBusyError:
@@ -540,10 +543,15 @@ class Indexer:
                 score=_rescale(r.score),
                 vector_score=r.vector_score,
                 text_score=r.text_score,
+                vector_rank=strategy.vector_ranks.get(r.path),
+                text_rank=strategy.text_ranks.get(r.path),
             )
             for r in raw
         ]
 
         return SearchReport(
-            mode="hybrid", degraded_reason=None, hits=self._with_snippets(filtered(hits), query)
+            mode="hybrid",
+            fusion=config.fusion,
+            degraded_reason=None,
+            hits=self._with_snippets(filtered(hits), query),
         )

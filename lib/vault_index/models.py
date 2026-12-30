@@ -13,6 +13,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+Fusion = Literal["weighted", "rrf"]
+
 Progress = Callable[[int, int], None]
 
 
@@ -27,6 +29,8 @@ class Hit(BaseModel):
     snippet: str = ""
     vector_score: float | None = Field(default=None, exclude_if=lambda value: value is None)
     text_score: float | None = Field(default=None, exclude_if=lambda value: value is None)
+    vector_rank: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    text_rank: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class SearchReport(BaseModel):
@@ -34,6 +38,7 @@ class SearchReport(BaseModel):
 
     # NOTE: docs/CLI.md "JSON search output" defines this stdout contract.
     mode: Literal["keyword", "hybrid", "similar"]
+    fusion: Fusion | None = Field(default=None, exclude_if=lambda value: value is None)
     degraded_reason: str | None
     hits: list[Hit]
     # Keyword results only: matching indexed notes hidden by the digest filter

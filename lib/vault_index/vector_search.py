@@ -9,6 +9,7 @@ from dataclasses import replace
 
 import aiosqlite
 
+from lib.vault_index.models import Fusion
 from obsidian_knowledge_vendor.memweave import HybridConfig
 from obsidian_knowledge_vendor.memweave.search.keyword import KeywordSearch
 from obsidian_knowledge_vendor.memweave.search.strategy import RawSearchRow
@@ -18,15 +19,29 @@ class CandidateBudgetError(RuntimeError):
     """Bounded chunk retrieval cannot establish an eligible document pool."""
 
 
+def _rrf(rank: int | None) -> float:
+    # NOTE: docs/configuration.md describes normalization and min_score.
+    # Each list contributes at most half, with RRF smoothing constant 60.
+    return 0.0 if rank is None else 0.5 * 61 / (60 + rank)
+
+
 class IndexedHybridSearch:
     """Combine the best semantic and lexical hits for each eligible note."""
 
     def __init__(
-        self, config: HybridConfig, keep: Callable[[str], bool] = lambda _path: True, *, path_prefix: str = ""
+        self,
+        config: HybridConfig,
+        keep: Callable[[str], bool] = lambda _path: True,
+        *,
+        path_prefix: str = "",
+        fusion: Fusion = "weighted",
     ):
         self.config = config
         self.keep = keep
         self.path_prefix = path_prefix
+        self.fusion = fusion
+        self.vector_ranks: dict[str, int] = {}
+        self.text_ranks: dict[str, int] = {}
 
     def _fuse_notes(self, vectors: list[RawSearchRow], keywords: list[RawSearchRow]) -> list[RawSearchRow]:
         # NOTE: docs/CLI.md "JSON search output" documents the score components.
@@ -41,13 +56,19 @@ class IndexedHybridSearch:
 
         semantic = best(vectors)
         lexical = best(keywords)
+        if self.fusion == "rrf":
+            self.vector_ranks = {path: rank for rank, path in enumerate(semantic, 1)}
+            self.text_ranks = {path: rank for rank, path in enumerate(lexical, 1)}
         fused = []
         for path, row in (semantic | lexical).items():
             vector_score = semantic[path].score if path in semantic else None
             text_score = lexical[path].score if path in lexical else None
-            score = self.config.vector_weight * (vector_score or 0.0) + self.config.text_weight * (
-                text_score or 0.0
-            )
+            if self.fusion == "rrf":
+                score = _rrf(self.vector_ranks.get(path)) + _rrf(self.text_ranks.get(path))
+            else:
+                score = self.config.vector_weight * (vector_score or 0.0) + self.config.text_weight * (
+                    text_score or 0.0
+                )
             fused.append(replace(row, score=score, vector_score=vector_score, text_score=text_score))
         return sorted(fused, key=lambda row: row.score, reverse=True)
 

@@ -388,3 +388,50 @@ def test_hybrid_rewards_evidence_across_chunks_once_per_note(tmp_path):
         assert semantic["vector_score"] == 1
     finally:
         asyncio.run(instance._store.close())
+
+
+def test_rrf_uses_eligible_note_ranks_before_path_weights_and_threshold(tmp_path):
+    cache = tmp_path / "cache"
+    seed_cache(cache, tmp_path, count=5)
+    with closing(sqlite3.connect(cache / "index.sqlite")) as connection, connection:
+        connection.enable_load_extension(True)
+        sqlite_vec.load(connection)
+        for i in range(1, 5):
+            cosine = 1.0 - i * 0.1
+            connection.execute(
+                "UPDATE chunks_vec SET embedding = ? WHERE id = ?",
+                (struct.pack("1024f", cosine, math.sqrt(1 - cosine**2), *([0.0] * 1022)), str(i)),
+            )
+        connection.execute("UPDATE chunks SET path = ? WHERE id = '2'", (str(tmp_path / "note-1.md"),))
+        connection.execute("UPDATE chunks SET text = 'CardDAV' WHERE id = '0'")
+        connection.execute("UPDATE chunks SET text = 'CardDAV CardDAV' WHERE id = '3'")
+        connection.execute(
+            "INSERT INTO chunks_fts SELECT text, id, path, source, model, start_line, end_line FROM chunks ORDER BY id"
+        )
+        connection.execute(
+            "INSERT INTO chunks_fts VALUES ('CardDAV notes', 'other', ?, 'memory', 'ollama/bge-m3', 1, 1)",
+            (str(tmp_path / "other.md"),),
+        )
+
+    config = VaultIndexConfig.model_validate(
+        {"fusion": "rrf", "digest": {"deny_regex": ["note-0"]}, "default_weight": 1.5}
+    )
+    instance = Indexer(tmp_path, cache, config, skip_probe=True)
+
+    async def embed_query(text):
+        return [1.0, *([0.0] * 1023)]
+
+    instance._store.embedding_provider.embed_query = embed_query
+    try:
+        report = instance.search_report("CardDAV")
+        assert report.fusion == "rrf"
+        both, vector, text, last = report.hits
+        assert both.path == "note-3.md"
+        assert (both.vector_rank, both.text_rank) == (2, 1)
+        assert both.score == pytest.approx(round(50 * (61 / 62 + 1), 1) * 1.5)
+        assert (vector.vector_rank, vector.text_rank, vector.score) == (1, None, 75)
+        assert (text.vector_rank, text.text_rank) == (None, 2)
+        assert (last.vector_rank, last.text_rank) == (3, None)
+        assert instance.search_report("CardDAV", min_score=76.0).hits == [both]
+    finally:
+        asyncio.run(instance._store.close())
