@@ -365,7 +365,8 @@ If note reads fail with `Operation not permitted` on macOS, grant the parent
 process Documents or Full Disk Access, restart it, and retry.
 
 `search`, `remember`, and `doctor` retain a 30-second whole-command deadline,
-configurable with `OBSIDIAN_KNOWLEDGE_SEARCH_TTL_SECONDS`. Semantic retrieval
+configurable with `OBSIDIAN_KNOWLEDGE_SEARCH_TTL_SECONDS`. `search --similar`
+uses that whole deadline because it has no keyword fallback. For text queries, semantic retrieval
 gets `5 + 0.1 × top_k` seconds, using the requested result count before candidate
 expansion. This linear allowance starts at semantic retrieval and shares one
 absolute deadline across embedding and SQL. It is capped by remaining command
