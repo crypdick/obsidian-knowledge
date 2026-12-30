@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 import struct
 from contextlib import closing
 from pathlib import Path
 
+import aiosqlite
 import pytest
 import sqlite_vec
 
 from lib.vault_index.config import VaultIndexConfig
+from lib.vault_index.explain import explain_search
 from lib.vault_index.indexer import Indexer
+from lib.vault_index.names import name_candidates
 from tests.test_vector_latency import seed_cache
 
 
@@ -115,3 +119,85 @@ def test_no_silent_fallback_when_mode_forced(ranked_index, mode):
     with pytest.raises(ValueError, match=f"{mode} search unavailable: vector index requires reindex"):
         ranked_index.search("orchid", mode=mode)
     assert ranked_index.search_report("orchid").mode == "keyword"
+
+
+def test_filename_adds_candidate_without_body_or_vector_match(ranked_index):
+    path = ranked_index.vault_root / "River_delta-Guide.md"
+    path.write_text("No matching terms.")
+    with closing(sqlite3.connect(ranked_index.cache_dir / "index.sqlite")) as db, db:
+        db.execute("INSERT INTO files VALUES (?, 'memory', 'hash', 0, 0)", (str(path),))
+        db.execute(
+            "INSERT INTO chunks VALUES ('new', ?, 'memory', 1, 1, 'hash', 'ollama/bge-m3', ?, NULL, 0)",
+            (str(path), path.read_text()),
+        )
+        db.execute(
+            "INSERT INTO chunks_fts SELECT text,id,path,source,model,start_line,end_line FROM chunks WHERE id='new'"
+        )
+    # Old generations work read-only; the next writer opening backfills without embedding.
+    assert all(h.name_rank is None for h in ranked_index.search("river delta guide"))
+    ranked_index.row_count()
+    report = ranked_index.search_report("river DELTA guide.MD", explain=True)
+    first = report.hits[0]
+    assert first.path == path.name and first.name_rank == 1
+    assert first.vector_rank is first.text_rank is None
+    assert first.vector_score is first.text_score is None
+    assert first.snippet == path.read_text()
+    assert "name (rank 1)" in explain_search(report)
+    assert report.diagnostics.candidates["name"] == 1
+    assert report.diagnostics.timings_ms["name"] >= 0
+    ranked_index.config.fusion = "weighted"
+    assert path.name not in [h.path for h in ranked_index.search("river delta guide")]
+
+
+def test_alias_voting_and_scope(tmp_path, fake_ollama):
+    notes = {
+        "docs/b.md": "---\naliases: [Blue-River, Blue River, 1]\n---",
+        "docs/a.md": "---\nalias: Blue River\n---",
+        "docs/c.md": "ordinary prose: aliases Blue River",
+        "docs/d.md": "---\naliases: [Blue River\n---",
+        "docs/e.md": "---\naliases: 42\n---\nBlue River",
+        "docs/Blue_River_map.md": "unrelated",
+        "docs-other/Blue-River.md": "---\naliases: Blue River\n---",
+    }
+    vault = tmp_path / "vault"
+    cache = tmp_path / "cache"
+    for relative, content in notes.items():
+        path = vault / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+    ranked_index = Indexer(vault, cache, VaultIndexConfig(), skip_probe=True)
+    ranked_index.full_reindex()
+    ranked_index.config.digest.deny_regex = ["docs/a.md"]
+    report = ranked_index.search_report("blue river", path="docs", explain=True, top_k=10)
+    assert {h.path: h.name_rank for h in report.hits if h.name_rank} == {
+        "docs/b.md": 1,
+        "docs/Blue_River_map.md": 2,
+    }
+    assert " · name (rank 1)" in explain_search(report)
+    assert all(h.path.startswith("docs/") and h.path != "docs/a.md" for h in report.hits)
+    assert ranked_index.search_report("!!!").mode == "hybrid"
+
+    async def scoped():
+        async with aiosqlite.connect(cache / "index.sqlite") as db:
+
+            async def find(model="ollama/bge-m3", source="external"):
+                return await name_candidates(
+                    db,
+                    "blue river",
+                    model,
+                    source,
+                    str(vault / "docs") + "/",
+                    lambda p: not p.endswith("/a.md"),
+                    1,
+                )
+
+            assert not await find(model="unknown")
+            assert not await find(source="sessions")
+            return [row.path for row in await find()]
+
+    assert asyncio.run(scoped()) == [str(vault / "docs/b.md")]
+    (vault / "docs/b.md").write_text("---\naliases: Water\n---")
+    (vault / "docs/Blue_River_map.md").unlink()
+    ranked_index.index_paths(["docs/b.md", "docs/Blue_River_map.md"])
+    assert asyncio.run(scoped()) == []
+    asyncio.run(ranked_index._store.close())

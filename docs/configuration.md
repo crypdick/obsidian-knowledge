@@ -108,12 +108,23 @@ A remote search uses the server's settings.
 
 - `rrf` (default) uses reciprocal rank fusion. Each candidate list gives an eligible
   note one vote based on its position, starting at 1. Each vote contributes
-  `0.5 × 61 / (60 + rank)`. This favors agreement between the two lists
-  without assuming that similarity and keyword scores have comparable scales.
+  `0.5 × 61 / (60 + rank)`. This favors agreement among the vector, keyword
+  and name lists without assuming that similarity and keyword scores have comparable scales.
 - `weighted` combines 70% cosine similarity and 30% normalized BM25.
   Set this explicitly to retain the previous weighting scheme.
 
-Both methods use the best chunk per note for each signal. Missing signals
+The name list uses indexed filenames and YAML aliases, not live filesystem
+search. Exact names rank ahead of whole-word phrases of at least three
+characters. Ties prefer shorter names, then path. Case, separators such as
+hyphens and underscores, and a trailing `.md` do not matter. The writer reads
+`aliases` (list or string) or the legacy `alias` from YAML frontmatter.
+A file gets at most one name vote. Existing indexes gain names
+when the writer next opens them, without re-embedding. Backfill can only read
+aliases when the complete header fits in the first indexed chunk; editing the
+note or rebuilding indexes the full header. Weighted fusion and
+single-signal modes skip name retrieval.
+
+Both methods use the best chunk per note for each content signal. Missing signals
 contribute zero. In hybrid mode, `vault_index.heading_boost` (default `1.10`,
 minimum `1.0`) multiplies the fused score by up to that amount. Set it to
 `1.0` to disable. A note matching half the query terms receives half the

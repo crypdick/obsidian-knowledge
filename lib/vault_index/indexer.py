@@ -72,6 +72,7 @@ from lib.vault_index.index_state import (
 )
 from lib.vault_index.keyword import sqlite_fts_search
 from lib.vault_index.models import Hit, IndexBusyError, Progress, SearchDiagnostics, SearchMode, SearchReport
+from lib.vault_index.names import NameIndex
 from lib.vault_index.search_budget import measure, semantic_deadline
 from lib.vault_index.vector_search import CandidateBudgetError, IndexedHybridSearch
 from obsidian_knowledge_vendor import memweave
@@ -162,6 +163,7 @@ class Indexer:
         config = self._make_config(extra_paths=extra_paths)
         store = memweave.MemWeave(
             config,
+            file_index=NameIndex(),
             embedding_provider=make_embedding_provider(config.embedding, enabled=self._vector_enabled),
         )
         if self._vector_enabled:
@@ -438,6 +440,7 @@ class Indexer:
                 vector_score=r.vector_score,
                 text_score=r.text_score,
                 vector_rank=strategy.vector_ranks.get(r.path),
+                name_rank=strategy.name_ranks.get(r.path),
                 text_rank=strategy.text_ranks.get(r.path),
             )
             for r in raw

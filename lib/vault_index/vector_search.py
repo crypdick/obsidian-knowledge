@@ -14,6 +14,7 @@ from markdown_spans import markdown_text
 from lib.vault_index.ann import shortlist
 from lib.vault_index.excerpts import Evidence
 from lib.vault_index.models import Fusion, SearchDiagnostics
+from lib.vault_index.names import name_candidates
 from lib.vault_index.search_budget import measure
 from lib.vault_index.vector_mirror import MIRROR
 from obsidian_knowledge_vendor.memweave import HybridConfig
@@ -66,10 +67,11 @@ class IndexedHybridSearch:
         self.evidence = evidence or Evidence()
         self.boosts: dict[str, float] = {}
         self.vector_ranks: dict[str, int] = {}
+        self.name_ranks: dict[str, int] = {}
         self.text_ranks: dict[str, int] = {}
 
     def _fuse_notes(
-        self, vectors: list[RawSearchRow], keywords: list[RawSearchRow], query: str = ""
+        self, vectors: list[RawSearchRow], keywords: list[RawSearchRow], names: list[RawSearchRow], query: str
     ) -> list[RawSearchRow]:
         # NOTE: docs/CLI.md "JSON search output" documents the score components.
         terms = _terms(query) if self.heading_boost > 1 else set()
@@ -82,12 +84,14 @@ class IndexedHybridSearch:
             vectors,
             keywords,
             keep=self.keep,
+            extra=names,
             vector_only=self.vector_only,
             weights=None if self.fusion == "rrf" else (self.config.vector_weight, self.config.text_weight),
             boost=boost if terms else None,
         )
         self.vector_ranks = ranking.vector_ranks
         self.text_ranks = ranking.text_ranks
+        self.name_ranks = ranking.extra_ranks
         self.boosts = ranking.boosts
         return ranking.rows
 
@@ -120,6 +124,14 @@ class IndexedHybridSearch:
 
         stats = self.diagnostics
         timings = stats.timings_ms
+        names = []
+        if not self.vector_only and self.fusion == "rrf":
+            with measure(timings, "name"):
+                names = await name_candidates(
+                    db, query, model, source_filter, self.path_prefix, self.keep, limit
+                )
+            if names:
+                stats.candidates["name"] = len(names)
         while True:
             with measure(timings, "vector"):
                 vector_rows = await self.vector_rows(
@@ -135,7 +147,7 @@ class IndexedHybridSearch:
             # Eligibility and document identity precede both strategy and vendor
             # cutoffs. Expand only when excluded/repeated chunks consumed the pool.
             with measure(timings, "deduplication" if self.vector_only else "fusion"):
-                documents = self._fuse_notes(vector_rows, keyword_rows, query)
+                documents = self._fuse_notes(vector_rows, keyword_rows, names, query)
             stats.candidates.update(vector=len(vector_rows), notes=len(documents))
             stats.pool_size = pool
             stats.pool_saturated = len(vector_rows) == pool or len(keyword_rows) == pool

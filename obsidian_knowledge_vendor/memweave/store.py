@@ -45,7 +45,7 @@ import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import aiosqlite
 
@@ -117,6 +117,14 @@ _META_KEY = "memory_index_meta_v1"
 _REBUILD_KEY = "memory_index_rebuild_v1"
 
 
+class FileIndex(Protocol):
+    """Application-owned metadata maintained in the chunk transaction."""
+
+    async def install(self, db: aiosqlite.Connection) -> None: ...
+
+    async def replace(
+        self, db: aiosqlite.Connection, path: str, source: str, model: str, chunk_id: str, text: str
+    ) -> None: ...
 
 
 class MemWeave:
@@ -158,6 +166,7 @@ class MemWeave:
         config: MemoryConfig | None = None,
         *,
         embedding_provider: EmbeddingProvider | None = None,
+        file_index: FileIndex | None = None,
     ) -> None:
         """Create a MemWeave instance.
 
@@ -170,6 +179,7 @@ class MemWeave:
             embedding_provider: Override the embedding provider. If ``None``,
                                 ``LiteLLMEmbeddingProvider`` is used.
         """
+        self.file_index = file_index
         self.config: MemoryConfig = config or MemoryConfig()
         self.embedding_provider: EmbeddingProvider = (
             embedding_provider
@@ -222,6 +232,8 @@ class MemWeave:
         if not read_only:
             await self._db.execute("PRAGMA journal_mode=WAL")
             await ensure_schema(self._db)
+            if self.file_index is not None:
+                await self.file_index.install(self._db)
 
         # Try to load sqlite-vec for ANN vector search.
         # enable_load_extension(True) must be called before load_extension()
@@ -1077,6 +1089,10 @@ class MemWeave:
             for chunk_id, chunk_vec in zip(chunk_ids, all_vecs):
                 if chunk_vec:
                     await self._upsert_vec(chunk_id, chunk_vec)
+
+        if self.file_index is not None:
+            assert self._db is not None
+            await self.file_index.replace(self._db, rel, source, model, chunk_ids[0], content)
 
         # Update file record
         await self._store.upsert_file(

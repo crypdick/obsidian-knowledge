@@ -19,6 +19,8 @@ def _signals(
 def _explain_hit(hit: Hit) -> list[str]:
     lines = [f"{hit.score:6.1f}  {hit.path}"]
     signals = _signals(hit.vector_score, hit.text_score, hit.vector_rank, hit.text_rank)
+    if hit.name_rank is not None:
+        signals = " · ".join(filter(None, (signals, f"name (rank {hit.name_rank})")))
     if signals:
         lines.append(f"        {signals}")
     lines.append(f"        heading x{hit.heading_boost:g} · path x{hit.weight_applied:g}")

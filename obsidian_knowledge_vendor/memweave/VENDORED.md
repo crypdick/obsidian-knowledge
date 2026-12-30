@@ -43,3 +43,7 @@ The patched fork now imports RawSearchRow, build_fts_query, bm25_rank_to_score,
 sha256_text and make_provider_key from the sibling memweave_core snapshot.
 Retain those imports instead of restoring duplicate definitions. See the
 bundled indexing libraries section in docs/ARCHITECTURE.md for the update path.
+
+Keep the optional FileIndex writer hook: install only on writable connections
+and replace file metadata inside the file transaction, after inserting chunks.
+Obsidian Knowledge supplies the filename and alias policy.
