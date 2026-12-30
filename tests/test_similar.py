@@ -4,10 +4,12 @@ import asyncio
 import sqlite3
 import struct
 from contextlib import closing
+from types import SimpleNamespace
 
 import pytest
 import sqlite_vec
 
+from lib.vault_index import search_budget, similar
 from lib.vault_index.cache_paths import default_cache_dir
 from lib.vault_index.config import VaultIndexConfig
 from lib.vault_index.index_generations import publish_generation
@@ -115,3 +117,30 @@ def test_related_expands_past_duplicates_and_bounds_scans(tmp_path):
         db.execute("ALTER TABLE chunks RENAME TO unavailable")
     with pytest.raises(ValueError, match="lookup failed"):
         search()
+
+
+def test_cold_scan_uses_whole_command_deadline(tmp_path, monkeypatch):
+    cache = tmp_path / "generation-a"
+    seed_cache(cache, tmp_path, count=250)
+    (tmp_path / "note-0.md").touch()
+    (tmp_path / "note-1.md").touch()
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(search_budget, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(similar, "time", SimpleNamespace(monotonic=lambda: clock.now))
+
+    def run():
+        return similar_notes(
+            tmp_path, cache, VaultIndexConfig(), "note-0.md", top_k=1, path=None, all_paths=False
+        )
+
+    original = similar.IndexedHybridSearch.vector_rows
+
+    async def cold_scan(*args, **kwargs):
+        clock.now += 8
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(similar.IndexedHybridSearch, "vector_rows", staticmethod(cold_scan))
+    with search_budget.command_deadline(30):
+        assert run().hits[0].path == "note-1.md"
+    with search_budget.command_deadline(3), pytest.raises(ValueError, match="interrupted"):
+        run()

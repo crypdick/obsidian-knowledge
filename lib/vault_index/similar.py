@@ -18,7 +18,7 @@ from lib.vault_index.index_policy import indexable
 from lib.vault_index.index_state import embedding_settings, vector_issue
 from lib.vault_index.indexer import search_path_prefix
 from lib.vault_index.models import Hit, SearchReport
-from lib.vault_index.search_budget import semantic_deadline
+from lib.vault_index.search_budget import COMMAND_DEADLINE
 from lib.vault_index.snippets import with_snippets
 from lib.vault_index.vector_search import IndexedHybridSearch
 
@@ -86,7 +86,8 @@ def similar_notes(
         raise ValueError(f"similar notes require a ready vector index: {issue}")
     config = config.model_copy(update={"top_k": top_k or config.top_k})
     prefix = search_path_prefix(vault, path)
-    deadline = semantic_deadline(config.top_k)
+    # No keyword fallback: allow cold vector scans the whole command budget.
+    deadline = COMMAND_DEADLINE.get() or math.inf
 
     async def read() -> list[Hit]:
         uri = (cache / "index.sqlite").as_uri() + "?mode=ro"
