@@ -140,6 +140,9 @@ def test_capture_prompt_gates_retrieval_on_a_qualifying_item() -> None:
     # Instruction contract, not a claim that a model follows the instruction.
     decision, skip, capture, _changelog = build_reason("/vault").split("\n\n")
     assert "what new evidence" in decision
+    assert "user corrections" in decision
+    assert "vault_papercut" in decision
+    assert "duplicates" in decision
     assert not re.search(r"\b(search|read|look up)\b", decision, re.IGNORECASE)
     assert skip == (
         "If nothing qualifies, return no visible response whatsoever, including acknowledgments. "

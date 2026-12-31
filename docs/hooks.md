@@ -201,9 +201,11 @@ one value per line to `<vault>/.secrets.known-leaked` for exact matching.
 ## Workflow friction
 
 Agents must fix and verify defects introduced by or required for their task.
-For unrelated friction that agents can avoid or the user can fix, they can
-record a [papercut](CLI.md#papercut-logs) and continue. A reminder repeats this distinction
-every 100 shell calls.
+The session primer, shell reminder and end-of-session capture prompt also
+ask about avoidable user corrections, missing capabilities and misleading
+instructions, even when commands succeed. Record actionable
+[papercuts](CLI.md#papercut-logs) without copying private exchanges.
+The shell reminder fires every 100 shell calls.
 
 
 Optional hooks normalize invalid lifecycle envelopes to empty context and contain

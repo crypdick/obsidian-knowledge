@@ -90,6 +90,9 @@ class TestReflectNudge:
         assert "systemMessage" in out
         assert "remember-conversations" not in out["systemMessage"]
         assert "obsidian-knowledge papercut" in out["systemMessage"]
+        assert "missing capabilities" in out["systemMessage"]
+        assert "unnecessary work" in out["systemMessage"]
+        assert "secrets" in out["systemMessage"]
         assert "/improve-harness" not in out["systemMessage"]
 
     def test_fires_continuously_at_multiples(self, tmp_path):

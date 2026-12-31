@@ -550,16 +550,16 @@ return 1. Error messages identify the failing path or operation.
 
 ## Papercut logs
 
-Record friction that a future agent can avoid with a known workaround, or
-that you can fix in your tools, hooks, repositories, configuration, or machine:
+Record friction a future agent can avoid or you can fix. Even a successful
+command can expose misleading instructions or unnecessary work:
 
 ```bash
-obsidian-knowledge papercut "obsidian-knowledge search stopped producing output after an automatic index rebuild; interrupted after 2 minutes"
+obsidian-knowledge papercut "Inventory check: the agent reported an empty bin after a failed lookup. Treat failed reads as unknown, not empty."
 ```
 
-Keep entries brief and self-contained: name the tool or operation, concrete
-symptom or exact error, and relevant trigger. Explain task names or local labels
-only if needed to understand or reproduce the problem; otherwise omit them.
+Name the operation, observed symptom and impact, trigger and any known
+workaround. Omit secrets, private exchanges and speculative causes. Report
+each incident once, not once per retry.
 Skip one-off transient failures, upstream bugs with no workaround, and limits
 outside your control unless they recur or the workaround is non-obvious.
 

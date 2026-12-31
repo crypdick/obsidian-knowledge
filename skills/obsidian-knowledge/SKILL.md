@@ -138,17 +138,24 @@ This does not authorize a broader audit or warrant capture by itself.
 Fix and verify defects introduced by or required for the task. Report unfinished
 work and blockers; logging is not a substitute for an in-scope fix.
 
-Log unrelated friction only when a future agent has a known workaround or the
-user can fix it in their tools, hooks, repos, config, or machine:
+Report concrete friction a future agent can avoid or the user can fix, even
+when no tool failed. Did the user have to correct an avoidable decision?
+Did a missing capability or misleading instruction force unnecessary work?
+A changed requirement alone isn't a mistake.
 
 ```bash
-obsidian-knowledge papercut "<tool or operation>: <symptom or exact error>; <trigger and known workaround>"
+obsidian-knowledge papercut "<operation>: <observed problem and impact>; <trigger and any known workaround>"
 ```
 
-Keep entries brief and self-contained, then continue the task. Skip routine
-debugging, one-off transient failures, expected concurrency, and upstream or
-harness limits with no local action or workaround, unless recurring.
-The command selects a repository log from Git `origin`, with a global fallback.
+With MCP access, use `vault_papercut` instead if granted. The CLI infers the
+repository from Git `origin`; MCP uses the global log unless given an
+`owner/repo`. Report once per incident. A separate recurrence is evidence,
+not a reason to repeat the same report for every retry.
+
+Keep entries short and self-contained. Omit secrets, private exchanges and
+speculative causes. Skip routine debugging, one-off transient failures,
+expected concurrency and upstream or harness limits with no local action
+or workaround unless recurring. Continue the task.
 
 For permission or connection failures, read
 [access-error recovery](references/access-errors.md).
