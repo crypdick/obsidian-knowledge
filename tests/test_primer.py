@@ -30,6 +30,8 @@ def test_build_primer_instructs_agents_to_log_papercuts(tmp_path: Path):
     text = build_primer(vault_root=tmp_path)
 
     assert "obsidian-knowledge papercut" in text
+    assert "vault_papercut" in text
+    assert "misleading instructions" in text
     assert "/improve-harness" not in text
 
 

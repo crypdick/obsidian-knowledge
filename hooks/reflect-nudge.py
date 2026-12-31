@@ -21,14 +21,13 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hookslib import reflect_counter
+from hookslib.friction import PAPERCUT_NUDGE
 from hookslib.stop_hook import read_input, session_state_key
 
 REMINDER = (
     "Fix and verify bugs you introduce, failed validation of your changes, and defects "
     "needed to complete the user's request as part of the active task. Investigate unclear "
-    "causes before calling them unrelated. For unrelated friction a future agent can avoid or "
-    'the user can fix, use `obsidian-knowledge papercut "what happened"` and continue the task. '
-    "Skip one-off transient failures, upstream bugs with no workaround, and harness limits. "
+    f"causes before calling them unrelated. {PAPERCUT_NUDGE} Continue the task. "
     "Follow the obsidian-knowledge skill's entry format. Routine debugging needs no entry; "
     "logging never replaces an in-scope fix."
 )

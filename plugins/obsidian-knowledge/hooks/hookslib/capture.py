@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 
+from .friction import PAPERCUT_NUDGE
 from .stop_hook import capture_debounce, emit_block, read_input
 from .vault_config import load_vault_roots, matching_vault_root
 
@@ -43,7 +44,8 @@ def build_reason(vault_root: str, session_key: str | None = None) -> str:
     )
     return (
         "Since the last review (or session start), what new evidence, decision, research "
-        "or fixable friction would change future work? Skip progress and already captured material.\n\n"
+        "or fixable friction would change future work? Skip progress and already captured material. "
+        f"{PAPERCUT_NUDGE}\n\n"
         "If nothing qualifies, return no visible response whatsoever, including acknowledgments. "
         "Do not search or read the vault.\n\n"
         "Otherwise, search the vault for existing coverage. Prefer updating it. Follow the "
