@@ -126,7 +126,7 @@ _INDICES = [
 _CREATE_CHUNKS_VEC_TEMPLATE = """
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vec USING vec0(
     id        TEXT PRIMARY KEY,
-    embedding FLOAT[{dims}]
+    embedding INT8[{dims}] distance_metric=cosine
 );
 """
 

@@ -32,7 +32,7 @@ Table coverage:
 
 from __future__ import annotations
 
-import json
+from obsidian_knowledge_vendor.memweave_core.int8 import pack, unpack
 import logging
 import time
 from typing import Any
@@ -315,7 +315,7 @@ class SQLiteStore:
         Raises:
             StorageError: On database write failure.
         """
-        embedding_json = json.dumps(embedding) if embedding is not None else None
+        embedding_blob = pack(embedding) if embedding is not None else None
         try:
             await self._db.execute(
                 """
@@ -332,7 +332,7 @@ class SQLiteStore:
                     hash_,
                     model,
                     text,
-                    embedding_json,
+                    embedding_blob,
                     int(time.time()),
                 ],
             )
@@ -373,7 +373,7 @@ class SQLiteStore:
                 "hash": row[5],
                 "model": row[6],
                 "text": row[7],
-                "embedding": json.loads(row[8]) if row[8] else None,
+                "embedding": unpack(row[8]) if row[8] else None,
                 "updated_at": row[9],
             }
         except Exception as exc:
@@ -415,7 +415,7 @@ class SQLiteStore:
                     "hash": r[5],
                     "model": r[6],
                     "text": r[7],
-                    "embedding": json.loads(r[8]) if r[8] else None,
+                    "embedding": unpack(r[8]) if r[8] else None,
                     "updated_at": r[9],
                 }
                 for r in rows
@@ -575,7 +575,7 @@ class SQLiteStore:
         Raises:
             StorageError: On database write failure.
         """
-        embedding_json = json.dumps(embedding)
+        embedding_blob = pack(embedding)
         try:
             await self._db.execute(
                 """
@@ -583,7 +583,7 @@ class SQLiteStore:
                     (provider, model, provider_key, hash, embedding, dims, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                [provider, model, provider_key, hash_, embedding_json, dims, int(time.time())],
+                [provider, model, provider_key, hash_, embedding_blob, dims, int(time.time())],
             )
         except Exception as exc:
             raise StorageError(f"Failed to upsert embedding hash={hash_!r}: {exc}") from exc
@@ -618,7 +618,7 @@ class SQLiteStore:
                 [provider, model, provider_key, hash_],
             )
             row = await cursor.fetchone()
-            return json.loads(row[0]) if row else None
+            return unpack(row[0]) if row else None
         except Exception as exc:
             raise StorageError(f"Failed to get embedding hash={hash_!r}: {exc}") from exc
 
@@ -679,7 +679,7 @@ class SQLiteStore:
                 [provider, model, provider_key, *hashes],
             )
             rows = await cursor.fetchall()
-            return {row[0]: json.loads(row[1]) for row in rows}
+            return {row[0]: unpack(row[1]) for row in rows}
         except Exception as exc:
             raise StorageError(f"Failed to bulk-get embeddings: {exc}") from exc
 

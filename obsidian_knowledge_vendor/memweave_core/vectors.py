@@ -9,13 +9,14 @@ import struct
 
 import aiosqlite
 
+from .int8 import compact, pack, unpack
 from .primitives import RawSearchRow
 
 MIN_CHUNKS = 4096
 OVERFETCH = 8
 MAX_CANDIDATES = 4096
 
-# The primary writer replaces chunks and their float vectors in one transaction.
+# The primary writer replaces chunks and their int8 vectors in one transaction.
 # Triggers need no extension, even for keyword-only writers. A NULL signature
 # invalidates the whole shortlist until the worker processes the changed IDs.
 _INSTALL = """
@@ -100,7 +101,7 @@ async def shortlist(
 
 
 def nearest(
-    blob: bytes, pool: int, model: str, source_filter: str | None, path_prefix: str, ids: str | None
+    blob: bytes, pool: int, model: str, source_filter: str | None, path_prefix: str, ids: str | None, *, quantized: bool = False
 ) -> tuple[str, list[object]]:
     params: list[object] = [blob, pool, model, source_filter or None, source_filter or None]
     # Keep unscoped eligibility on the covering model index. For a subtree,
@@ -117,14 +118,16 @@ def nearest(
     if ids is not None:
         eligible = "SELECT value FROM json_each(?)"
         params = [blob, pool, ids]
+    operand = "vec_int8(?)" if quantized else "?"
+    distance = "n.distance" if quantized else "n.distance * n.distance / 2.0"
     sql = f"""
         WITH nearest AS MATERIALIZED (
             SELECT id, distance FROM chunks_vec
-            WHERE embedding MATCH ? AND k = ?
+            WHERE embedding MATCH {operand} AND k = ?
               AND id IN ({eligible})
         )
         SELECT c.id, c.path, c.source, c.start_line, c.end_line, c.text,
-               1 - n.distance * n.distance / 2.0 AS score
+               1 - {distance} AS score
         FROM nearest n JOIN chunks c ON c.id = n.id
         ORDER BY score DESC
     """  # noqa: S608 -- only fixed SQL fragments; all inputs are bound.
@@ -141,7 +144,10 @@ async def read_vectors(
     path_prefix: str,
     ids: str | None,
 ) -> list[RawSearchRow]:
-    sql, params = nearest(blob, pool, model, source_filter, path_prefix, ids)
+    quantized = await compact(db)
+    if quantized:
+        blob = pack(struct.unpack(f"<{len(blob)//4}f", blob))
+    sql, params = nearest(blob, pool, model, source_filter, path_prefix, ids, quantized=quantized)
     vector_rows = []
     async with db.execute(sql, params) as cursor:
         async for row in cursor:
@@ -164,13 +170,14 @@ async def read_vectors(
 async def centroid(db: aiosqlite.Connection, seed: str, model: str) -> list[float]:
     """Average unit chunk vectors, then normalize for the cosine KNN query."""
     total: list[float] = []
+    quantized = await compact(db)
     async with db.execute(
         """SELECT v.embedding FROM chunks c JOIN chunks_vec v ON v.id = c.id
            WHERE c.path = ? AND c.model = ?""",
         (str(seed), model),
     ) as rows:
         async for (blob,) in rows:
-            values = struct.unpack(f"<{len(blob) // 4}f", blob)
+            values = unpack(blob) if quantized else struct.unpack(f"<{len(blob) // 4}f", blob)
             if not total:
                 total = [0.0] * len(values)
             for i, value in enumerate(values):

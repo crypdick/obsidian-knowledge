@@ -12,6 +12,7 @@ returning empty results.
 from __future__ import annotations
 
 import struct
+from obsidian_knowledge_vendor.memweave_core.int8 import compact,pack
 
 import aiosqlite
 
@@ -127,7 +128,8 @@ class VectorSearch:
                 "the extension before searching."
             ) from exc
 
-        blob = _vec_to_blob(query_vec)
+        quantized = await compact(db)
+        blob = pack(query_vec) if quantized else _vec_to_blob(query_vec)
 
         source_clause = " AND c.source = ?" if source_filter else ""
         params: list[object] = [blob, model]
@@ -147,6 +149,8 @@ class VectorSearch:
         )
 
         rows: list[RawSearchRow] = []
+        if quantized:
+            sql = sql.replace("vec_distance_cosine(v.embedding, ?)", "vec_distance_cosine(v.embedding, vec_int8(?))")
         async with db.execute(sql, params) as cursor:
             async for row in cursor:
                 chunk_id, path, source, start_line, end_line, text, dist = row
