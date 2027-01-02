@@ -105,6 +105,7 @@ from obsidian_knowledge_vendor.memweave.storage.files import (
     list_memory_files,
     relative_path,
 )
+from obsidian_knowledge_vendor.memweave_core.int8 import migrate, pack
 from obsidian_knowledge_vendor.memweave.storage.schema import ensure_schema, ensure_vector_table
 from obsidian_knowledge_vendor.memweave.storage.sqlite_store import SQLiteStore
 from obsidian_knowledge_vendor.memweave.types import FileInfo, IndexResult, SearchResult, StoreStatus
@@ -258,6 +259,8 @@ class MemWeave:
                 logger.debug("sqlite-vec not available, falling back to FTS-only: %s", exc)
                 self._vector_available = False
 
+        if not read_only and self._vector_available:
+            await migrate(self._db)
         self._store = SQLiteStore(self._db)
         if read_only:
             await self._db.execute("BEGIN")
@@ -1151,15 +1154,13 @@ class MemWeave:
     async def _upsert_vec(self, chunk_id: str, vec: list[float]) -> None:
         """Insert or replace a vector into chunks_vec (sqlite-vec virtual table)."""
         assert self._db is not None
-        import struct
-
-        vec_bytes = struct.pack(f"{len(vec)}f", *vec)
+        vec_bytes = pack(vec)
         try:
             # vec0 does not implement SQLite's OR REPLACE conflict behavior.
             # Keep replacement inside the caller's atomic file transaction.
             await self._db.execute("DELETE FROM chunks_vec WHERE id = ?", [chunk_id])
             await self._db.execute(
-                "INSERT INTO chunks_vec (id, embedding) VALUES (?, ?)",
+                "INSERT INTO chunks_vec (id, embedding) VALUES (?, vec_int8(?))",
                 [chunk_id, vec_bytes],
             )
         except Exception as exc:

@@ -14,7 +14,8 @@ import sqlite_vec  # type: ignore[import-untyped]  # Native extension ships no a
 
 MAX_BYTES = 512 * 1024 * 1024
 _LAYOUT = re.compile(
-    r"CREATE VIRTUAL TABLE chunks_vec USING vec0\(\s*id\s+TEXT PRIMARY KEY,\s*embedding FLOAT\[(\d+)\]\s*\)",
+    r"CREATE VIRTUAL TABLE chunks_vec USING vec0\(\s*id\s+TEXT PRIMARY KEY,\s*embedding "
+    r"(FLOAT|INT8)\[(\d+)\](?: distance_metric=cosine)?\s*\)",
     re.IGNORECASE,
 )
 
@@ -165,17 +166,17 @@ class VectorMirror:
         if not match:
             raise sqlite3.DatabaseError("unsupported vector layout")
         VectorMirror._check_size(db)
-        dims = int(match[1])
-        db.execute(
-            f"CREATE VIRTUAL TABLE chunks_vec USING vec0(id TEXT PRIMARY KEY, embedding FLOAT[{dims}])"
-        )
+        dims = int(match[2])
+        quantized = match[1].upper() == "INT8"
+        layout = f"INT8[{dims}] distance_metric=cosine" if quantized else f"FLOAT[{dims}]"
+        db.execute(f"CREATE VIRTUAL TABLE chunks_vec USING vec0(id TEXT PRIMARY KEY, embedding {layout})")
         db.execute("INSERT INTO main.chunks_vec_chunks SELECT * FROM disk.chunks_vec_chunks")
         db.execute("INSERT INTO main.chunks_vec_rowids SELECT * FROM disk.chunks_vec_rowids")
         db.execute(
             """INSERT INTO main.chunks_vec_vector_chunks00(_rowid_,rowid,vectors)
                SELECT _rowid_,rowid,vectors FROM disk.chunks_vec_vector_chunks00"""
         )
-        return dims * 4
+        return dims if quantized else dims * 4
 
     async def mount(self, db: aiosqlite.Connection) -> bool:
         """Pin the real query snapshot before rechecking the same monitor connection."""

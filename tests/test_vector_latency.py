@@ -17,7 +17,7 @@ import sqlite_vec
 from lib.vault_index.config import VaultIndexConfig
 from lib.vault_index.index_state import embedding_fingerprint
 from lib.vault_index.indexer import Indexer
-from obsidian_knowledge_vendor.memweave.storage.schema import ensure_schema, ensure_vector_table
+from obsidian_knowledge_vendor.memweave.storage.schema import ensure_schema
 
 
 def seed_cache(cache: Path, vault: Path, count: int = 6000) -> None:
@@ -30,10 +30,12 @@ def seed_cache(cache: Path, vault: Path, count: int = 6000) -> None:
             await ensure_schema(connection)
             await connection.enable_load_extension(True)
             await connection.load_extension(sqlite_vec.loadable_path())
-            await ensure_vector_table(connection, 1024)
+            await connection.execute(
+                "CREATE VIRTUAL TABLE chunks_vec USING vec0(id TEXT PRIMARY KEY, embedding FLOAT[1024])"
+            )
 
     asyncio.run(schema())
-    # Real caches retain full JSON embeddings alongside chunks_vec. NULL here
+    # Legacy caches retain full JSON embeddings alongside chunks_vec. NULL here
     # hid a hundreds-of-megabytes eligibility scan in the deployed index.
     stored_embedding = json.dumps([math.nextafter(1 / math.sqrt(1024), 1.0)] * 1024)
     with closing(sqlite3.connect(database)) as connection, connection:
@@ -442,3 +444,33 @@ def test_rrf_uses_eligible_note_ranks_before_path_weights_and_threshold(tmp_path
         assert instance.search_report("CardDAV", min_score=76.0).hits == [both]
     finally:
         asyncio.run(instance._store.close())
+
+
+def test_migrate_legacy_index_without_embedding_service(tmp_path):
+    from obsidian_knowledge_vendor.memweave_core.int8 import migrate
+    from obsidian_knowledge_vendor.memweave_core.vectors import centroid, read_vectors
+
+    cache = tmp_path / "legacy"
+    seed_cache(cache, tmp_path, count=3)
+
+    async def convert():
+        async with aiosqlite.connect(cache / "index.sqlite") as db:
+            await db.enable_load_extension(True)
+            await db.load_extension(sqlite_vec.loadable_path())
+            await db.execute(
+                "INSERT INTO embedding_cache SELECT 'p',model,'k',hash,embedding,1024,0 FROM chunks"
+            )
+            await migrate(db)
+            await db.commit()
+            await migrate(db)
+            for table in ("chunks", "chunks_vec", "embedding_cache"):
+                assert await db.execute_fetchall(
+                    f"SELECT DISTINCT typeof(embedding),length(embedding) FROM {table}"  # noqa: S608 - fixed test tables
+                ) == [("blob", 1024)]
+            model = "ollama/bge-m3"
+            query = await centroid(db, str(tmp_path / "note-0.md"), model)
+            hits = await read_vectors(db, struct.pack("<1024f", *query), 3, model, None, "", None)
+            assert hits[0].chunk_id == "0"
+            assert hits[0].score == pytest.approx(1.0)
+
+    asyncio.run(convert())

@@ -1,5 +1,11 @@
 # Approximate nearest-neighbor search
 
+The vault writer converts legacy float vectors and JSON embedding caches to
+signed int8 on first writable open, without contacting the embedding service.
+Each vector uses its own peak magnitude. Native cosine distance cancels that
+scale. Exact search means exhaustive comparison of quantized vectors, not
+recovery of the original floats. Rebuild the index before downgrading.
+
 For large indexes, Obsidian Knowledge can compare compact signatures before
 reading full vectors. This speeds up vector, hybrid and similar-note searches.
 It can miss a neighbor: exact reranking corrects the order and scores of

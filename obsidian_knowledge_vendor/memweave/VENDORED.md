@@ -47,3 +47,7 @@ bundled indexing libraries section in docs/ARCHITECTURE.md for the update path.
 Keep the optional FileIndex writer hook: install only on writable connections
 and replace file metadata inside the file transaction, after inserting chunks.
 Obsidian Knowledge supplies the filename and alias policy.
+
+The vault adaptation stores signed int8 embeddings in chunks, embedding_cache
+and chunks_vec. Preserve the migration, cache codec, cosine search, and
+memweave_core vector reader adaptations when refreshing either package.
